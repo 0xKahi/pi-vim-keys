@@ -44,6 +44,7 @@ export const PiVimKeysConfigSchema = z.object({
     key: 'escape',
   }),
   keybinds: KeybindConfigSchema.default({}),
+  rexMode: z.object({ alwaysShowStatus: z.boolean().optional().default(false) }).default({ alwaysShowStatus: false }),
 });
 export type PiVimKeysConfig = z.infer<typeof PiVimKeysConfigSchema>;
 
@@ -52,5 +53,6 @@ export const PartialPiVimKeysConfigSchema = z.object({
   colors: ModeColorConfigSchema.optional(),
   normalModeRemap: NormalModeConfigSchema.optional(),
   keybinds: KeybindConfigSchema.optional(),
+  rexMode: z.object({ alwaysShowStatus: z.boolean().optional() }).optional(),
 });
 export type PartialPiVimKeysConfig = z.infer<typeof PartialPiVimKeysConfigSchema>;

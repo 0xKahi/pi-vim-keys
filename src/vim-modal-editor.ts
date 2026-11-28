@@ -14,6 +14,7 @@ import { MultiCharKeySequence } from './key-sequencer/strategies/multi-char-sequ
 import { PrintableCharKeySequence } from './key-sequencer/strategies/printable-char-sequence';
 import { SchemaBasedKeySequence } from './key-sequencer/strategies/schema-based-sequence';
 import { TimeBasedKeySequence } from './key-sequencer/strategies/time-based-sequence';
+import type { RexModeController } from './rex-mode/rex-mode-controller';
 import { CharOnlyKeySchema } from './schemas/key.schema';
 import { AppKeybindingSchema, VimKeysEditorKeybindSchema } from './schemas/keybind.schema';
 import { SurroundPairs, type VimMode } from './types';
@@ -28,6 +29,7 @@ type VimModalEditorOpts = {
   config: ConfigLoader;
   getTheme: () => Theme;
   emitEvent: (channel: string, data: unknown) => void;
+  rexMode?: RexModeController;
 };
 
 type ReplaceSession = {
@@ -57,6 +59,7 @@ export class VimModalEditor extends CustomEditor {
   private readonly visualHighlight: VisualHighlightRenderer;
   private readonly hardwareCursor: HardwareCursorController;
   private readonly altScreen: AltScreenController;
+  private readonly rexMode?: RexModeController;
   private replaceSession: ReplaceSession | null = null;
   // Reset before each super.render, captured by Pi's top-border hook, then passed to the selection overlay.
   private topHiddenLineCount = 0;
@@ -70,6 +73,7 @@ export class VimModalEditor extends CustomEditor {
     this.config = opts.config;
     this.getTheme = opts.getTheme;
     this.emitEvent = opts.emitEvent;
+    this.rexMode = opts.rexMode;
     const host: EditorHostServices = {
       isFocused: () => this.focused,
       notifyChange: text => this.onChange?.(text),
@@ -155,6 +159,19 @@ export class VimModalEditor extends CustomEditor {
 
   override handleInput(data: string): void {
     if (DEBUG_INPUT) logKeyInput(data, `cursor=${JSON.stringify(this.getCursor())}`);
+
+    if (this.mode === 'normal' && this.rexMode?.isPending()) {
+      if (data.startsWith('\x1b[200~')) {
+        this.rexMode.completePaste();
+        super.handleInput(data);
+        const { line, col } = this.getCursor();
+        const length = this.getLines()[line]?.length ?? 0;
+        if (length > 0 && col >= length) this.movement.move('left');
+      } else if (matchesKey(data, 'escape')) {
+        this.rexMode.cancelPaste();
+      }
+      return;
+    }
 
     switch (this.mode) {
       case 'insert': {
@@ -568,6 +585,11 @@ export class VimModalEditor extends CustomEditor {
     const editorBinding = VimKeysEditorKeybindSchema.safeParse(bind);
     if (editorBinding.success) {
       if (editorBinding.data === 'pi.vimKeys.altScreenMode') this.enterAltScreen();
+      else if (editorBinding.data === 'pi.vimKeys.toggleRexMode') this.rexMode?.toggle();
+      else if (editorBinding.data === 'pi.vimKeys.rexPaste') {
+        if (this.rexMode?.isEnabled()) this.rexMode.requestPaste();
+        else this.onPasteImage?.();
+      }
       return true;
     }
 

@@ -479,7 +479,9 @@
           {
             "type": "string",
             "enum": [
-              "pi.vimKeys.altScreenMode"
+              "pi.vimKeys.altScreenMode",
+              "pi.vimKeys.toggleRexMode",
+              "pi.vimKeys.rexPaste"
             ]
           },
           {
@@ -510,6 +512,18 @@
             ]
           }
         ]
+      }
+    },
+    "rexMode": {
+      "default": {
+        "alwaysShowStatus": false
+      },
+      "type": "object",
+      "properties": {
+        "alwaysShowStatus": {
+          "default": false,
+          "type": "boolean"
+        }
       }
     }
   }
