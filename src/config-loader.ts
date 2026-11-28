@@ -54,6 +54,10 @@ export class ConfigLoader {
     return this.config.colors[type];
   }
 
+  getRexModeConfig(): { alwaysShowStatus: boolean } {
+    return this.config.rexMode;
+  }
+
   getActionKeybindingForKey({ key, leaderKey }: { key: string; leaderKey: boolean }): CombinedKeybindId | undefined {
     if (leaderKey) {
       return this.leaderKeyToAppKeybindingMap.get(key);
@@ -82,6 +86,10 @@ export class ConfigLoader {
           ...this.config.keybinds,
           ...data.keybinds,
         },
+        rexMode: {
+          ...this.config.rexMode,
+          ...data.rexMode,
+        },
       });
     }
 
@@ -103,6 +111,10 @@ export class ConfigLoader {
         keybinds: {
           ...this.config.keybinds,
           ...data.keybinds,
+        },
+        rexMode: {
+          ...this.config.rexMode,
+          ...data.rexMode,
         },
       });
     }

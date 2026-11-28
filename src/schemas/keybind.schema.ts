@@ -25,7 +25,11 @@ const APP_KEYBINDINGS = {
 export const AppKeybindingSchema = z.enum(Object.keys(APP_KEYBINDINGS) as [keyof typeof APP_KEYBINDINGS, ...(keyof typeof APP_KEYBINDINGS)[]]);
 export type AppKeybindingId = z.infer<typeof AppKeybindingSchema>;
 
-export const VIM_KEYS_EDITOR_KEYBINDINGS = { 'pi.vimKeys.altScreenMode': true } as const;
+export const VIM_KEYS_EDITOR_KEYBINDINGS = {
+  'pi.vimKeys.altScreenMode': true,
+  'pi.vimKeys.toggleRexMode': true,
+  'pi.vimKeys.rexPaste': true,
+} as const;
 export const VimKeysEditorKeybindSchema = z.enum(
   Object.keys(VIM_KEYS_EDITOR_KEYBINDINGS) as [keyof typeof VIM_KEYS_EDITOR_KEYBINDINGS, ...(keyof typeof VIM_KEYS_EDITOR_KEYBINDINGS)[]],
 );

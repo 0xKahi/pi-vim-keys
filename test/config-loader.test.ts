@@ -31,6 +31,22 @@ afterEach(() => {
   configDir = undefined;
 });
 
+describe('ConfigLoader rex-mode config', () => {
+  it('defaults alwaysShowStatus to false', () => {
+    expect(new ConfigLoader().getRexModeConfig()).toEqual({ alwaysShowStatus: false });
+  });
+
+  it.each([{}, { rexMode: {} }])('retains the global status option with project config %j', projectConfig => {
+    const loader = loadLayers({ rexMode: { alwaysShowStatus: true } }, projectConfig);
+    expect(loader.getRexModeConfig()).toEqual({ alwaysShowStatus: true });
+  });
+
+  it('lets the project explicitly disable the global status option', () => {
+    const loader = loadLayers({ rexMode: { alwaysShowStatus: true } }, { rexMode: { alwaysShowStatus: false } });
+    expect(loader.getRexModeConfig()).toEqual({ alwaysShowStatus: false });
+  });
+});
+
 describe('ConfigLoader editor keybindings', () => {
   it('has no default bindings or injected leader sequences', () => {
     const loader = new ConfigLoader();

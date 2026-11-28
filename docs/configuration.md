@@ -9,7 +9,7 @@
 
 Both files are optional. The extension starts with the defaults below, then merges the global config, then merges the project config. Project settings win over global settings.
 
-Nested `colors` and `keybinds` objects are merged key-by-key. If `normalModeRemap` is set, it replaces the previous value.
+Nested `colors`, `keybinds`, and `rexMode` objects are merged key-by-key. If `normalModeRemap` is set, it replaces the previous value.
 
 ## Example configuration
 
@@ -108,6 +108,8 @@ Keybindings are dispatched only from normal mode. `keybinds` defaults to `{}`: n
 | Action | Description |
 | --- | --- |
 | `pi.vimKeys.altScreenMode` | Enter [alt-screen mode](alt-screen-mode.md) in Pi fullscreen; consume as a no-op outside fullscreen |
+| `pi.vimKeys.toggleRexMode` | Toggle [rex-mode](#rex-mode) inside a Rex terminal with a usable `rex` command and show `rex-mode on` or `rex-mode off` as an info notification; warn and do nothing otherwise |
+| `pi.vimKeys.rexPaste` | Request a Rex pane paste when rex-mode is on; otherwise use Pi’s native clipboard paste |
 
 Alt-screen mode has no default key. Bind it explicitly, using a modifier key or leader sequence:
 
@@ -121,6 +123,28 @@ Alt-screen mode has no default key. Bind it explicitly, using a modifier key or 
 ```
 
 Both bindings above enter the same mode from normal mode only. Other editor modes keep their existing behavior. Pi consumes keys bound under `tui.altScreen.*` before the editor, so avoid those keys for entry.
+
+### Rex-mode
+
+Use rex-mode to paste from your Rex app’s clipboard when Pi is running inside a Rex terminal, including on a remote host. Rex-mode starts off each session. Neither action has a default binding; bind both explicitly to trigger them from normal mode:
+
+```json
+{
+  "keybinds": {
+    "<leader>r": "pi.vimKeys.toggleRexMode",
+    "<leader>p": "pi.vimKeys.rexPaste"
+  },
+  "rexMode": {
+    "alwaysShowStatus": true
+  }
+}
+```
+
+Pi shows `Rex paste started (esc to cancel)` as an info notification and locks normal-mode input while waiting. The next bracketed paste inserts at the cursor and unlocks input without switching modes. Press `esc` to cancel and unlock input; Pi shows `Rex paste cancelled` as an info notification. All other keys are ignored while waiting. If no paste arrives within 30 seconds, Pi warns and unlocks input. A late paste after cancellation or timeout is discarded in normal mode. Outside the lock, `app.clipboard.pasteImage` and insert-mode `ctrl+v` still use Pi’s native paste.
+
+The footer shows `<icon> 🦖 rex-mode`: accent `●` when on, dim `○` when off, and error-colored U+EAD0 when unavailable. The dinosaur is uncolored and `rex-mode` uses the accent color. Only the unavailable icon needs a Nerd Font. An animated spinner and `pasting (esc to cancel)` appear while a Rex paste is pending, with the cancel hint dimmed. The boolean `rexMode.alwaysShowStatus` defaults to `false`, which hides the footer status when rex-mode is off or unavailable. Set it to `true` to show the status in those states too.
+
+For each paste, Pi runs `rex block inspect "$REX_BLOCK" --json` to find the Rex app that owns its terminal pane, so the target follows you between machines. Set `REX_CLIENT` to a client label or ID to skip the lookup and use that client. If the owner lookup fails, Pi uses Rex’s default selection and shows any Rex error, such as an ambiguous client.
 
 ### App Keybinds
 

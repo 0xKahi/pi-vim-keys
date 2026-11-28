@@ -56,7 +56,7 @@ describe('alt-screen mode config', () => {
 
   it('accepts editor actions and external events as keybind values', () => {
     for (const key of ['ctrl+w', '<leader>s', '<leader>oe']) {
-      for (const binding of ['pi.vimKeys.altScreenMode', 'pi.vimKeys.event:x']) {
+      for (const binding of ['pi.vimKeys.altScreenMode', 'pi.vimKeys.toggleRexMode', 'pi.vimKeys.rexPaste', 'pi.vimKeys.event:x']) {
         const config = { keybinds: { [key]: binding } };
         expect(PiVimKeysConfigSchema.safeParse(config).success).toBe(true);
         expect(PartialPiVimKeysConfigSchema.safeParse(config).success).toBe(true);
@@ -66,22 +66,49 @@ describe('alt-screen mode config', () => {
   });
 
   it('rejects unknown editor actions', () => {
-    const config = { keybinds: { 'ctrl+w': 'pi.vimKeys.foo' } };
+    const config = { keybinds: { 'ctrl+w': 'pi.vimKeys.unknown' } };
     expect(PiVimKeysConfigSchema.safeParse(config).success).toBe(false);
     expect(PartialPiVimKeysConfigSchema.safeParse(config).success).toBe(false);
     expect(validator.safeParse(config).success).toBe(false);
   });
+});
 
-  it('validates every JSON example in the configuration docs', () => {
-    const docs = readFileSync(new URL('../docs/configuration.md', import.meta.url), 'utf8');
-    const examples = [...docs.matchAll(/```json\n([\s\S]*?)\n```/g)];
-    expect(examples.length).toBeGreaterThan(0);
-    for (const example of examples) {
-      const config = JSON.parse(example[1] ?? '');
-      expect(PiVimKeysConfigSchema.safeParse(config).success).toBe(true);
-      expect(validator.safeParse(config).success).toBe(true);
+describe('rex-mode config', () => {
+  it('defaults the status option to false without adding a default to partial layers', () => {
+    expect(PiVimKeysConfigSchema.parse({}).rexMode).toEqual({ alwaysShowStatus: false });
+    expect(PiVimKeysConfigSchema.parse({ rexMode: {} }).rexMode).toEqual({ alwaysShowStatus: false });
+    expect(PartialPiVimKeysConfigSchema.parse({}).rexMode).toBeUndefined();
+    expect(PartialPiVimKeysConfigSchema.parse({ rexMode: {} }).rexMode).toEqual({});
+    const rexMode = asObject(asObject(generatedSchema.properties).rexMode);
+    expect(asObject(rexMode.default)).toEqual({ alwaysShowStatus: false });
+    expect(asObject(asObject(rexMode.properties).alwaysShowStatus).default).toBe(false);
+    expect(validator.safeParse({ rexMode: {} }).success).toBe(true);
+  });
+
+  it('accepts a boolean status option and rejects strings', () => {
+    for (const schema of [PiVimKeysConfigSchema, PartialPiVimKeysConfigSchema, validator]) {
+      expect(schema.safeParse({ rexMode: { alwaysShowStatus: true } }).success).toBe(true);
+      expect(schema.safeParse({ rexMode: { alwaysShowStatus: 'yes' } }).success).toBe(false);
     }
   });
+});
+
+describe('documented config examples', () => {
+  const publishedSchema = JSON.parse(readFileSync(new URL('../assets/config.schema.json', import.meta.url), 'utf8'));
+  const publishedValidator = z.fromJSONSchema(publishedSchema);
+
+  for (const path of ['../docs/configuration.md', '../README.md']) {
+    it(`validates JSON examples in ${path} against runtime and published schemas`, () => {
+      const docs = readFileSync(new URL(path, import.meta.url), 'utf8');
+      const examples = [...docs.matchAll(/```json\n([\s\S]*?)\n```/g)];
+      expect(examples.length).toBeGreaterThan(0);
+      for (const example of examples) {
+        const config = JSON.parse(example[1] ?? '');
+        expect(PiVimKeysConfigSchema.safeParse(config).success).toBe(true);
+        expect(publishedValidator.safeParse(config).success).toBe(true);
+      }
+    });
+  }
 });
 
 describe('generated config JSON schema (issue 3 regression)', () => {
