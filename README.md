@@ -61,6 +61,7 @@ Example:
 | **[Configuration](docs/configuration.md)** | Config file locations, merge order, colors, insert-to-normal remaps, leader keybinds, extension keybinding registration, and schema usage |
 | **[Normal Mode](docs/normal-mode.md)** | Insert/visual mode entry, movement, word motions, find character, editing, and configured keybindings |
 | **[Alt-Screen Mode](docs/alt-screen-mode.md)** | Fullscreen transcript navigation, search, entry and exit keys, and Pi keybinding limitations |
+| **[Rex-mode paste](docs/rex-mode.md)** | Paste from the Rex client’s clipboard, configure toggle and paste keybindings, and keep the footer status visible |
 | **[Visual Mode](docs/visual-mode.md)** | Character-range selections, mode switching, movement, word motions, find character, selection editing, and surround |
 | **[Visual Line Mode](docs/visual-line-mode.md)** | Whole-line selections, mode switching, movement, word motions, find character, line editing, and surround |
 
