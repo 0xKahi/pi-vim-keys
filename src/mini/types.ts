@@ -16,6 +16,14 @@ export type MiniVimEditorOptions = CommonOptions & {
   paddingX?: number;
 };
 
+/** Mode letters for the input's mode prefix. Modes you omit use the default letter. */
+export type MiniVimModePrefixLabels = Partial<Record<Exclude<VimMode, 'altScreen'>, string>>;
+
 export type MiniVimInputOptions = CommonOptions & {
   placeholder?: string;
+  /**
+   * Show a mode letter before the value (`N`, `I`, `V`, `L`, `R`), colored with the resolved
+   * mode color. Pass an object to change letters. Defaults to `false`.
+   */
+  modePrefix?: boolean | MiniVimModePrefixLabels;
 };

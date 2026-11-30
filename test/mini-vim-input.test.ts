@@ -232,3 +232,70 @@ it('uses the shared engine single-line policy for modal fall-through and edits',
   expect(input.handleEscape()).toBe(true);
   expect(input.handleEscape()).toBe(false);
 });
+
+const modeColors: Record<VimMode, string> = {
+  normal: '#55BBF9',
+  insert: '#72F6B2',
+  visual: '#D498F8',
+  visualLine: '#D498F9',
+  replace: '#FDF980',
+  altScreen: '#ED7892',
+};
+const coloredConfig: VimEngineConfig = { ...config, getModeColors: mode => modeColors[mode] };
+const prefixOf = (input: MiniVimInput, width = 20) => stripTerminalSequences(input.render(width)[0] ?? '').slice(0, 2);
+
+it('has no mode prefix by default', () => {
+  const { input } = makeInput({ initialText: 'abc' });
+  expect(stripTerminalSequences(input.render(10)[0] ?? '').startsWith('abc')).toBe(true);
+});
+
+it('shows a mode letter prefix that follows the Vim mode, colored with the mode color', () => {
+  const { input } = makeInput({ initialText: 'word', cursor: 'start', modePrefix: true }, false, coloredConfig);
+  const cases: [string | null, VimMode, string][] = [
+    [null, 'normal', 'N '],
+    ['v', 'visual', 'V '],
+    ['V', 'visualLine', 'L '],
+    ['\x1b', 'normal', 'N '],
+    ['R', 'replace', 'R '],
+    ['\x1b', 'normal', 'N '],
+    ['i', 'insert', 'I '],
+  ];
+  for (const [key, mode, prefix] of cases) {
+    if (key) input.handleInput(key);
+    expect(input.getMode()).toBe(mode);
+    const row = input.render(20)[0] ?? '';
+    expect(prefixOf(input)).toBe(prefix);
+    const [r, g, b] = [1, 3, 5].map(i => Number.parseInt(modeColors[mode].slice(i, i + 2), 16));
+    expect(row.startsWith(`\x1b[38;2;${r};${g};${b}m${prefix[0]}\x1b[39m `)).toBe(true);
+    expect(visibleWidth(row)).toBe(20);
+  }
+});
+
+it('accepts custom prefix letters and falls back to defaults for omitted modes', () => {
+  const { input } = makeInput({ modePrefix: { normal: '>', insert: '+' } });
+  expect(prefixOf(input)).toBe('> ');
+  input.setMode('insert');
+  expect(prefixOf(input)).toBe('+ ');
+  input.handleInput('\x1b');
+  input.handleInput('v');
+  expect(prefixOf(input)).toBe('V ');
+});
+
+it('keeps the caret visible after the prefix and drops the prefix when width is too small', () => {
+  const { input } = makeInput({ initialText: '0123456789'.repeat(5), modePrefix: true });
+  input.focused = true;
+  for (const width of [1, 2, 3, 10, 40]) {
+    const rows = input.render(width);
+    expect(rows).toHaveLength(1);
+    const row = rows[0] ?? '';
+    expect(visibleWidth(row)).toBeLessThanOrEqual(width);
+    expect(row).toContain(CURSOR_MARKER);
+    expect(stripTerminalSequences(row).startsWith('N ')).toBe(width > 2);
+  }
+  expect(stripTerminalSequences(input.render(10)[0] ?? '')).toBe('N 3456789 ');
+});
+
+it('shows the prefix before the placeholder', () => {
+  const { input } = makeInput({ placeholder: 'Name', modePrefix: true, initialMode: 'insert' });
+  expect(stripTerminalSequences(input.render(10)[0] ?? '')).toBe('I Name    ');
+});

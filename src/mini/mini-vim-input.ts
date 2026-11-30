@@ -3,15 +3,17 @@ import { CURSOR_MARKER, getKeybindings, renderFakeCursor, sliceByColumn, type TU
 import type { EditorRange } from '../editor/editor-compass-controller';
 import { getEditorInternals } from '../editor/types';
 import type { VimEngineConfig } from '../engine/types';
+import { crayon } from '../utils/crayon.util';
 import { getSelectionStyle } from './mini-theme';
 import { MiniVimControl } from './mini-vim-control';
-import type { MiniVimInputOptions } from './types';
+import type { MiniVimInputOptions, MiniVimModePrefixLabels } from './types';
 
 export type { MiniVimInputOptions } from './types';
 
 const PASTE_START = '\x1b[200~';
 const PASTE_END = '\x1b[201~';
 const graphemes = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
+const DEFAULT_MODE_PREFIX: Required<MiniVimModePrefixLabels> = { normal: 'N', insert: 'I', visual: 'V', visualLine: 'L', replace: 'R' };
 
 function singleLine(text: string): string {
   return text.replace(/\r\n|\r|\n/g, ' ');
@@ -25,18 +27,19 @@ function singleLinePaste(text: string): string {
 
 export class MiniVimInput extends MiniVimControl {
   private readonly placeholder: string;
+  private readonly modePrefix: Required<MiniVimModePrefixLabels> | undefined;
   private pendingPaste: string | undefined;
 
   constructor(
     tui: TUI,
     private readonly piTheme: Theme,
-    config: VimEngineConfig,
+    private readonly vimConfig: VimEngineConfig,
     options: MiniVimInputOptions = {},
   ) {
     super(
       tui,
       piTheme,
-      config,
+      vimConfig,
       {
         ...options,
         ...(options.initialText !== undefined && { initialText: singleLine(options.initialText) }),
@@ -44,6 +47,8 @@ export class MiniVimInput extends MiniVimControl {
       'single',
     );
     this.placeholder = singleLine(options.placeholder ?? '');
+    const { modePrefix } = options;
+    this.modePrefix = modePrefix ? { ...DEFAULT_MODE_PREFIX, ...(modePrefix === true ? {} : modePrefix) } : undefined;
   }
 
   getValue(): string {
@@ -106,13 +111,29 @@ export class MiniVimInput extends MiniVimControl {
 
   override render(width: number): string[] {
     width = Math.max(1, width);
+    const prefix = this.renderModePrefix();
+    const prefixWidth = visibleWidth(prefix);
+    // Drop the prefix rather than the caret when there is no room for both.
+    if (prefixWidth === 0 || width <= prefixWidth) return [this.renderValue(width)];
+    return [prefix + this.renderValue(width - prefixWidth)];
+  }
+
+  private renderModePrefix(): string {
+    if (!this.modePrefix) return '';
+    const mode = this.getMode();
+    const letter = singleLine(mode === 'altScreen' ? '' : this.modePrefix[mode]);
+    if (!letter) return '';
+    return `${crayon.colorize(letter, { fg: this.vimConfig.getModeColors(mode) })} `;
+  }
+
+  private renderValue(width: number): string {
     const value = this.getValue();
     if (!value && this.placeholder) {
       const text = truncateToWidth(this.placeholder, width, '');
       const first = graphemes.segment(text).containing(0)?.segment ?? '';
       const caret = this.piTheme.fg('dim', first || ' ');
       const tail = this.piTheme.fg('dim', text.slice(first.length));
-      return [this.pad(this.renderCaret(caret) + tail, width)];
+      return this.pad(this.renderCaret(caret) + tail, width);
     }
 
     const col = this.getCursor().col;
@@ -136,7 +157,7 @@ export class MiniVimInput extends MiniVimControl {
       this.styleSelection(left, cursor - left.length, selected) +
       this.renderCaret(this.styleSelection(displayCaret, cursor, selected)) +
       this.styleSelection(right, rightStart, selected);
-    return [this.pad(row, width)];
+    return this.pad(row, width);
   }
 
   private styleSelection(text: string, offset: number, range?: EditorRange): string {

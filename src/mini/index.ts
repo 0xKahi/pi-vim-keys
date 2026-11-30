@@ -9,7 +9,7 @@ import type { MiniVimEditorOptions, MiniVimInputOptions } from './types';
 export { type MiniVimConfig, MiniVimConfigSchema } from '../config/mini-vim-config.schema';
 export type { ResolvedMiniVimConfig } from '../config/resolve-vim-config';
 export type { VimMode } from '../types';
-export type { CommonOptions, MiniVimEditorOptions, MiniVimInputOptions } from './types';
+export type { CommonOptions, MiniVimEditorOptions, MiniVimInputOptions, MiniVimModePrefixLabels } from './types';
 export { MiniVimEditor, MiniVimInput };
 
 export type MiniVimFactory = {

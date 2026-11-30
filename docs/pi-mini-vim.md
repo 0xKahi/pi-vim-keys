@@ -1,0 +1,268 @@
+# Pi Mini Vim Engine
+
+`@0xkahi/pi-vim-keys/mini` gives your Pi extension Vim-enabled text controls for custom modals. They use the same Vim engine as the pi-vim-keys main editor, but they never replace Pi's editor or register an extension.
+
+- [Install](#install)
+- [Quick start](#quick-start)
+- [API](#api)
+  - [`PiMiniVim.create()`](#piminivimcreate)
+  - [`factory.createEditor()`](#factorycreateeditor)
+  - [`factory.createInput()`](#factorycreateinput)
+  - [Control options](#control-options)
+  - [Control methods](#control-methods)
+- [Key handling](#key-handling)
+- [Configuration](#configuration)
+- [Embedding the config schema](#embedding-the-config-schema)
+- [Integration notes](#integration-notes)
+
+## Install
+
+```sh
+bun add @0xkahi/pi-vim-keys
+```
+
+```ts
+import { PiMiniVim } from '@0xkahi/pi-vim-keys/mini';
+```
+
+The package ships TypeScript source and is loaded by Pi's extension loader. Inside the dependency, `@earendil-works/pi-tui` and `@earendil-works/pi-coding-agent` resolve to the host's copies. A dependency's own `pi.extensions` manifest is not loaded, so depending on pi-vim-keys does not install its main editor.
+
+## Quick start
+
+```ts
+ctx.ui.custom((tui, theme, _kb, done) => {
+  const vim = PiMiniVim.create({ tui, theme, cwd: ctx.cwd });
+  const input = vim.createInput({ initialMode: 'insert', placeholder: 'Name', onSubmit: value => done(value) });
+
+  return {
+    get focused() { return input.focused; },
+    set focused(value) { input.focused = value; },
+    render: width => input.render(width),
+    invalidate: () => input.invalidate(),
+    handleInput(data) {
+      if (matchesKey(data, 'escape')) {
+        if (!input.handleEscape()) done(null); // Vim didn't use Esc, so back out
+        return;
+      }
+      input.handleInput(data);
+    },
+    dispose: () => input.dispose(),
+  };
+});
+```
+
+The [README example](../README.md#mini-pi-vim-engine) shows a two-control layer with focus switching and key fall-through.
+
+## API
+
+### `PiMiniVim.create()`
+
+```ts
+PiMiniVim.create(opts: {
+  tui: TUI;              // from ctx.ui.custom
+  theme: Theme;          // Pi theme from ctx.ui.custom
+  cwd?: string;          // project config lookup; defaults to process.cwd()
+  config?: MiniVimConfig; // developer overrides (see Configuration)
+}): MiniVimFactory
+```
+
+Resolves Vim config once and returns a factory. Call it **once per modal open**. Every control the factory creates shares that config. Config files are re-read on the next `create()`, so edits apply the next time the modal opens.
+
+The call throws if `config` fails `MiniVimConfigSchema`. A broken user config file does not throw (see [`configErrors`](#configuration)).
+
+```ts
+type MiniVimFactory = {
+  readonly config: ResolvedMiniVimConfig;            // final colors + normalModeRemap
+  readonly configErrors: { path: string; message: string }[];
+  createEditor(opts?: MiniVimEditorOptions): MiniVimEditor;
+  createInput(opts?: MiniVimInputOptions): MiniVimInput;
+};
+```
+
+### `factory.createEditor()`
+
+Returns a `MiniVimEditor`, a multi-line Vim editor that replaces pi-tui's `Editor`. It extends pi-tui `Editor`, so `getText`, `setText`, `getCursor`, `getLines`, `setPaddingX` and the paste markers still work.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `border` | `true` | Draw the top and bottom border. `false` renders only the text rows. |
+| `modeLabel` | `'border'` | `'border'` draws the mode label (`NORMAL`, `INSERT`, …) on the bottom border in the resolved mode color. `'none'` hides it. |
+| `paddingX` | Editor default | Horizontal padding inside the editor. |
+
+Plus every [control option](#control-options).
+
+In insert mode, Pi's `tui.input.newLine` binding (Shift+Enter, or Ctrl+J if bound) inserts a line break. It takes priority over submit, as it does in pi-tui's `Editor`.
+
+### `factory.createInput()`
+
+Returns a `MiniVimInput`, a single-row Vim input that replaces pi-tui's `Input`.
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `placeholder` | none | Dim text shown when the value is empty. |
+| `modePrefix` | `false` | Show a mode letter before the value, colored with the resolved [mode color](#configuration). `true` uses `N` normal, `I` insert, `V` visual, `L` visual-line and `R` replace. Pass an object such as `{ normal: '>', insert: '+' }` to change letters; modes you omit keep the defaults. |
+
+Plus every [control option](#control-options).
+
+| Method | Description |
+| --- | --- |
+| `getValue(): string` | Current value. |
+| `setValue(value: string): void` | Replace the value. Line breaks become spaces. The caret is kept where possible. Does not fire `onChange`. |
+
+Single-row rules:
+
+- `render(width)` always returns exactly one row for any width ≥ 1. It has no border and scrolls horizontally to keep the caret visible.
+- With `modePrefix`, the row reads like `V <value>`. The prefix takes two columns, and is dropped when the width can't fit both it and the caret.
+- The value never contains a line break. Newline keys are ignored, and pasted line breaks become spaces.
+- `o` and `O` do nothing, and `dd` clears the value. Line-wise yanks paste inline.
+- In normal mode, `j`, `k`, ↑ and ↓ fall through to your layer. In insert mode, ↑ and ↓ fall through.
+
+### Control options
+
+Both `createEditor` and `createInput` accept:
+
+| Option | Default | Description |
+| --- | --- | --- |
+| `initialMode` | `'normal'` | `'normal'` or `'insert'`. Use `'insert'` for fields the user should type into right away. |
+| `initialText` | `''` | Prefilled text. Does not fire `onChange`. |
+| `cursor` | `'end'` | Initial caret position for `initialText`: `'start'` or `'end'`. |
+| `submit.trim` | `false` | Trim the value passed to `onSubmit`. The buffer is not changed. |
+| `submit.clear` | `false` | Clear the control after submitting. |
+| `onSubmit(text)` | none | Called with the expanded text (paste markers replaced by their content) when the submit key is pressed. |
+| `onChange(text)` | none | Called when the user edits the text. |
+| `onModeChange(mode)` | none | Called on every mode change, from user keys or `setMode()`. |
+
+> pi-tui's `Editor` trims and clears on submit. Set `submit: { trim: true, clear: true }` if you relied on that.
+
+### Control methods
+
+Both controls expose:
+
+| Member | Description |
+| --- | --- |
+| `handleInput(data): boolean` | Feed a key. Returns `false` when the control didn't use it (see [Key handling](#key-handling)). |
+| `handleEscape(): boolean` | Same as `handleInput('\x1b')`. Returns `true` only when Vim used Esc. |
+| `getMode(): VimMode` | `'normal' \| 'insert' \| 'visual' \| 'visualLine' \| 'replace'`. |
+| `setMode(mode): boolean` | Switch to `'normal'` or `'insert'`. Returns `false` if already in that mode. |
+| `modeLabel: string` | Display label, padded with spaces and including any pending key, such as `' NORMAL d_ '`. |
+| `getExpandedText(): string` | Text with paste markers expanded. Doesn't submit or change the buffer. Use it for drafts and confirm buttons. |
+| `focused: boolean` | Set it from your layer. Focus applies the mode's cursor shape. Blur restores the terminal default and keeps text, caret and mode. |
+| `render(width): string[]` | Render rows. Pi's `CURSOR_MARKER` sits on the caret row while focused. |
+| `invalidate(): void` | Clear render caches. |
+| `dispose(): void` | Restore the terminal cursor shape. **Call it when the modal closes.** |
+
+## Key handling
+
+`handleInput` returns `true` when the control handled the key and `false` when it did nothing with it. On `false`, your layer may use that key once, for example to move focus, scroll a list or close the modal. `false` never just means "the caret didn't move". `j` on the editor's last line still returns `true`.
+
+| Mode | Handled (`true`) | Falls through (`false`) |
+| --- | --- | --- |
+| Normal | Vim commands, including no-ops at a boundary; keys that start or finish a sequence (`d`, `g`, `f`, …); submit | Keys that are not Vim commands (`q`, Space, …). In the input: also `j`, `k`, ↑, ↓ |
+| Insert | Every key goes to text editing; the `normalModeRemap` keys | Esc when it isn't the remap. In the input: ↑, ↓ |
+| Visual / visual-line | Commands and motions | Keys that are not Vim commands |
+| Replace | Everything (submit is ignored) | none |
+
+### Escape protocol
+
+Esc is handled only when Vim uses it:
+
+- it is the `normalModeRemap` key in insert mode (the default remap is `escape`);
+- it leaves visual, visual-line or replace mode;
+- it cancels a pending normal-mode sequence such as `d`.
+
+Otherwise `handleEscape()` returns `false` and changes nothing. With the default remap, the first Esc leaves insert mode and the second reaches your layer. With a sequence remap such as `kj`, Esc in insert mode goes straight to your layer, the same as in the main editor.
+
+If you want Esc to always leave insert mode first, add it in your layer:
+
+```ts
+if (!control.handleEscape() && control.getMode() === 'insert') control.setMode('normal');
+```
+
+### Submit
+
+Pi's `tui.input.submit` binding (Enter by default, or the user's remap) submits from normal and insert mode. The value is untrimmed and the control is not cleared unless `submit` says so.
+
+### What mini controls never do
+
+They never run pi-vim-keys `keybinds` (Pi app actions, `pi.vimKeys.*`, `pi.vimKeys.event:*`), and Space has no leader meaning. There is also no Rex-mode, alt-screen mode, autocomplete or prompt history.
+
+## Configuration
+
+By default, mini controls follow the user's **pi-vim-keys config**, so colors and the insert-to-normal remap match their main editor with no work on your side.
+
+Only two keys apply:
+
+| Key | Merge rule |
+| --- | --- |
+| `colors` | Merged per mode. A layer overrides only the modes it sets. |
+| `normalModeRemap` | Replaced whole. The last layer that sets it wins. |
+
+`keybinds`, `rexMode` and any other keys are ignored, even when valid.
+
+### Inheritance order
+
+Later layers win:
+
+```
+1. pi-vim-keys defaults      colors: built-in palette, normalModeRemap: { type: 'single', key: 'escape' }
+2. global user config        <agent dir>/extensions/pi-vim-keys/config.json   (respects PI_CODING_AGENT_DIR)
+3. project user config       <cwd>/.pi/extensions/pi-vim-keys/config.json     (cwd from create(), else process.cwd())
+4. developer overrides       PiMiniVim.create({ config })
+```
+
+Example: the global config sets `kj` and a visual color, and your overrides set an insert color. The result is `kj`, the global visual color, your insert color, and default colors for the other modes.
+
+### Fallback on bad config
+
+| Problem | Behavior |
+| --- | --- |
+| A config file is missing | Layer skipped silently. |
+| A config file has invalid JSON or invalid `colors` / `normalModeRemap` | That layer is skipped and the other layers still apply. The error is listed in `factory.configErrors` as `{ path, message }`. The library never shows a notification, so surface the errors if you want. |
+| Developer `config` is invalid | `PiMiniVim.create()` throws a validation error. |
+
+```ts
+const vim = PiMiniVim.create({ tui, theme, cwd: ctx.cwd });
+for (const { path, message } of vim.configErrors) ctx.ui.notify(`pi-vim-keys config ${path}: ${message}`, 'warning');
+```
+
+`factory.config` holds the final resolved values if you want to read them, for example to match your own UI colors.
+
+## Embedding the config schema
+
+To let users configure Vim settings in **your** extension's config, embed `MiniVimConfigSchema` (a Zod v4 schema) and pass the parsed value as overrides. Your users' settings then apply on top of their pi-vim-keys config.
+
+```ts
+import { MiniVimConfigSchema, PiMiniVim } from '@0xkahi/pi-vim-keys/mini';
+import { z } from 'zod';
+
+const MyExtensionConfigSchema = z.object({
+  // ...your settings
+  vim: MiniVimConfigSchema.optional(),
+});
+
+const myConfig = MyExtensionConfigSchema.parse(rawConfig);
+const vim = PiMiniVim.create({ tui, theme, cwd: ctx.cwd, config: myConfig.vim });
+```
+
+A user could then write this in your config:
+
+```json
+{
+  "vim": {
+    "colors": { "insert": "#00FF00" },
+    "normalModeRemap": { "type": "sequence", "firstKey": "k", "secondKey": "j" }
+  }
+}
+```
+
+The schema uses the same rules as pi-vim-keys: colors are `#RRGGBB` for `normal`, `insert`, `visual`, `visualLine`, `replace` and `altScreen`, and `normalModeRemap` is `{ type: 'single', key }` or `{ type: 'sequence', firstKey, secondKey }`. Parsing keeps colors sparse, so modes you omit still inherit from the user's pi-vim-keys config.
+
+If you don't use Zod, or your Zod version differs, validate the subtree with `MiniVimConfigSchema.safeParse(raw.vim)` and pass `result.data`.
+
+## Integration notes
+
+- **Lifecycle:** create one factory per modal open, forward `focused` to the active control, and call `dispose()` on every control when the modal closes, including cancel and abort paths.
+- **Cursor shape:** mini controls restore the terminal default on blur and dispose. The pi-vim-keys main editor re-applies its own shape when it regains focus. This needs the main editor from the same release as the mini controls.
+- **Theme:** colors come from the Pi `Theme`: border `borderMuted`, visual selection `selectedBg`, placeholder `dim`. Mode labels use the resolved mode colors.
+- **Duck typing:** Pi loads each extension with its own module instances, so don't use `instanceof MiniVimEditor` across packages. Check for the methods instead.
+- **Tests:** `create()` reads the real config files. Point `PI_CODING_AGENT_DIR` and `cwd` at empty temp directories to isolate tests. A fake `TUI` needs `requestRender()`, `getShowHardwareCursor()` and `terminal.write()`.

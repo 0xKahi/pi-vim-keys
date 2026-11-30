@@ -11,7 +11,8 @@ The repository's core responsibility is to bridge Pi's extension lifecycle and T
 | Path | Role |
 |------|------|
 | `src/index.ts` | Extension entry point. Registers `session_start` / `session_shutdown`, initializes `ConfigLoader` and a session-scoped `RexModeController`, installs the `VimModalEditor` factory with `ctx.ui.setEditorComponent`, and restores editor resources on shutdown. |
-| `src/vim-modal-editor.ts` | Main modal editor integration. Extends Pi's `CustomEditor`, owns mode state, dispatches parsed key input to sequencers/controllers, accepts pending Rex pastes before mode dispatch, renders mode labels and visual highlights, and emits configured app/extension events. |
+| `src/mini/index.ts` (`./mini`) | Side-effect-free `PiMiniVim` factory and config schema for extensions that embed Vim controls. |
+| `src/vim-modal-editor.ts` | Main editor shell. Extends Pi's `CustomEditor`, delegates Vim behavior to the shared engine, and owns Rex paste, alt-screen, and app/extension actions. |
 | `src/editor/alt-screen-controller.ts` | Fullscreen transcript adapter: public `TuiAltScreen` scrolling plus feature-detected private APIs for half-page sizing and search. |
 | `src/config-loader.ts` | Runtime configuration pipeline. Loads global/project extension config files, validates and merges them with Zod schemas, then exposes normalized getters for colors, remaps, keybindings, and rex-mode settings. |
 | `package.json` | Package manifest, Pi extension declaration (`pi.extensions: ["./src/index.ts"]`), npm publish whitelist, dependency list, and development scripts (`lint`, `type-check`, `test`, `buildSchema`). |
@@ -23,6 +24,9 @@ The repository's core responsibility is to bridge Pi's extension lifecycle and T
 | Directory | Responsibility Summary | Detailed Map |
 |-----------|------------------------|--------------|
 | `src/` | Runtime extension layer: Pi lifecycle integration, modal editor orchestration, config loading, shared constants, and domain types. | [src/codemap.md](src/codemap.md) |
+| `src/config/` | Layered mini config resolver and override schema. | [Resolver](src/config/resolve-vim-config.ts) |
+| `src/engine/` | Shared Vim modes and command dispatch for the main editor and mini controls. | [src/engine/codemap.md](src/engine/codemap.md) |
+| `src/mini/` | Embeddable multiline Vim editor and single-row Vim input. | [src/mini/codemap.md](src/mini/codemap.md) |
 | `src/editor/` | Low-level editor adapter layer for movement, text mutation, visual selection anchoring, visual highlight rendering, and terminal hardware cursor control. | [src/editor/codemap.md](src/editor/codemap.md) |
 | `src/key-sequencer/` | Stateful multi-key sequence detection for mode-specific Vim chords and configured leader/app keybindings. | [src/key-sequencer/codemap.md](src/key-sequencer/codemap.md) |
 | `src/key-sequencer/strategies/` | Concrete `KeySequenceStrategy` implementations for fixed multi-character, timeout-based, and schema-validated sequence families. | [src/key-sequencer/strategies/codemap.md](src/key-sequencer/strategies/codemap.md) |
