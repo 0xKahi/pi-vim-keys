@@ -20,6 +20,8 @@ export abstract class MiniVimControl extends Editor {
     // Disable Editor's built-in submit, including its backslash/Enter workaround.
     this.disableSubmit = true;
 
+    let onModeChange: ((mode: VimMode) => void) | undefined;
+
     this.engine = new VimEngine({
       editor: this,
       tui,
@@ -27,7 +29,7 @@ export abstract class MiniVimControl extends Editor {
       submit: () => this.submitText(),
       lineMode,
       config,
-      onModeChange: mode => options.onModeChange?.(mode),
+      onModeChange: mode => onModeChange?.(mode),
       getSelectionStyle: text => getSelectionStyle(theme, text),
       isFocused: () => this.focused,
       notifyChange: text => this.onChange?.(text),
@@ -48,6 +50,7 @@ export abstract class MiniVimControl extends Editor {
     this.onChange = options.onChange;
     this.onSubmit = options.onSubmit;
     if (options.initialMode === 'insert') this.setMode('insert');
+    onModeChange = options.onModeChange;
   }
 
   override handleInput(data: string): boolean {

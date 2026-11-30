@@ -94,6 +94,17 @@ it('notifies mode changes from the host and Vim commands', () => {
   expect(modes).toEqual(['insert', 'normal', 'visual']);
 });
 
+it('does not fire onModeChange during construction for initialMode insert', () => {
+  const onModeChange = mock((_mode: VimMode) => {});
+  const { editor } = makeEditor({ initialMode: 'insert', onModeChange });
+  expect(editor.getMode()).toBe('insert');
+  expect(onModeChange).not.toHaveBeenCalled();
+
+  editor.setMode('normal');
+  expect(onModeChange).toHaveBeenCalledTimes(1);
+  expect(onModeChange).toHaveBeenCalledWith('normal');
+});
+
 it('exposes the pending normal-mode key in the mode label', () => {
   const { editor } = makeEditor();
   editor.handleInput('d');

@@ -53,16 +53,17 @@ Example:
 }
 ```
 
-## Mini Pi Vim Engine 
+## Pi Mini Vim Engine
 
-use pi-vim-keys vim engine in your own pi extensions custom modal inputs and editors    
+Use pi-vim-keys' Vim engine in your own Pi extensions' custom modal inputs and editors.
 
 ```sh
 bun add @0xkahi/pi-vim-keys
 ```
 
 ### Example
-to embed a multiline editor and a single-row input without replacing Pi's main editor. 
+
+Embed a multiline editor and a single-row input without replacing Pi's main editor.
 In this example, Tab changes focus, Enter in the editor submits, and Escape closes only when Vim doesn't use it.
 
 ```ts

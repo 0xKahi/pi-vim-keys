@@ -30,6 +30,9 @@ The package ships TypeScript source and is loaded by Pi's extension loader. Insi
 ## Quick start
 
 ```ts
+import { PiMiniVim } from '@0xkahi/pi-vim-keys/mini';
+import { matchesKey } from '@earendil-works/pi-tui';
+
 ctx.ui.custom((tui, theme, _kb, done) => {
   const vim = PiMiniVim.create({ tui, theme, cwd: ctx.cwd });
   const input = vim.createInput({ initialMode: 'insert', placeholder: 'Name', onSubmit: value => done(value) });
@@ -51,9 +54,16 @@ ctx.ui.custom((tui, theme, _kb, done) => {
 });
 ```
 
-The [README example](../README.md#mini-pi-vim-engine) shows a two-control layer with focus switching and key fall-through.
+The [README example](../README.md#pi-mini-vim-engine) shows a two-control layer with focus switching and key fall-through.
 
 ## API
+
+### Exports
+
+`@0xkahi/pi-vim-keys/mini` exports:
+
+- **Values:** `PiMiniVim`, `MiniVimConfigSchema`, `MiniVimEditor`, `MiniVimInput`
+- **Types:** `MiniVimFactory`, `MiniVimConfig`, `ResolvedMiniVimConfig`, `VimMode`, `CommonOptions`, `MiniVimEditorOptions`, `MiniVimInputOptions`, `MiniVimModePrefixLabels`
 
 ### `PiMiniVim.create()`
 
@@ -86,7 +96,7 @@ Returns a `MiniVimEditor`, a multi-line Vim editor that replaces pi-tui's `Edito
 | Option | Default | Description |
 | --- | --- | --- |
 | `border` | `true` | Draw the top and bottom border. `false` renders only the text rows. |
-| `modeLabel` | `'border'` | `'border'` draws the mode label (`NORMAL`, `INSERT`, …) on the bottom border in the resolved mode color. `'none'` hides it. |
+| `modeLabel` | `'border'` | `'border'` draws the mode label (`NORMAL`, `INSERT`, …) on the bottom border in the resolved mode color. `'none'` hides it. When `border` is `false`, no border label is drawn; render `control.modeLabel` in your own chrome. |
 | `paddingX` | Editor default | Horizontal padding inside the editor. |
 
 Plus every [control option](#control-options).
@@ -112,8 +122,8 @@ Plus every [control option](#control-options).
 Single-row rules:
 
 - `render(width)` always returns exactly one row for any width ≥ 1. It has no border and scrolls horizontally to keep the caret visible.
-- With `modePrefix`, the row reads like `V <value>`. The prefix takes two columns, and is dropped when the width can't fit both it and the caret.
-- The value never contains a line break. Newline keys are ignored, and pasted line breaks become spaces.
+- With `modePrefix`, the row reads like `V <value>`. Default single-character letters take two columns (`<letter> `); custom labels take `visibleWidth(label) + 1` columns, and passing `''` omits the prefix for that mode. The prefix is dropped when the width can't fit both it and the caret.
+- The value never contains a line break. Newline keys (`tui.input.newLine`) are ignored (consumed) in all modes, and pasted line breaks become spaces.
 - `o` and `O` do nothing, and `dd` clears the value. Line-wise yanks paste inline.
 - In normal mode, `j`, `k`, ↑ and ↓ fall through to your layer. In insert mode, ↑ and ↓ fall through.
 
@@ -130,7 +140,7 @@ Both `createEditor` and `createInput` accept:
 | `submit.clear` | `false` | Clear the control after submitting. |
 | `onSubmit(text)` | none | Called with the expanded text (paste markers replaced by their content) when the submit key is pressed. |
 | `onChange(text)` | none | Called when the user edits the text. |
-| `onModeChange(mode)` | none | Called on every mode change, from user keys or `setMode()`. |
+| `onModeChange(mode)` | none | Called on every mode change after construction, from user keys or `setMode()`. Does not fire for `initialMode`. |
 
 > pi-tui's `Editor` trims and clears on submit. Set `submit: { trim: true, clear: true }` if you relied on that.
 
@@ -142,7 +152,7 @@ Both controls expose:
 | --- | --- |
 | `handleInput(data): boolean` | Feed a key. Returns `false` when the control didn't use it (see [Key handling](#key-handling)). |
 | `handleEscape(): boolean` | Same as `handleInput('\x1b')`. Returns `true` only when Vim used Esc. |
-| `getMode(): VimMode` | `'normal' \| 'insert' \| 'visual' \| 'visualLine' \| 'replace'`. |
+| `getMode(): VimMode` | Runtime values are `'normal' \| 'insert' \| 'visual' \| 'visualLine' \| 'replace'`. The shared `VimMode` TypeScript union also includes `'altScreen'`, though mini controls never enter it. |
 | `setMode(mode): boolean` | Switch to `'normal'` or `'insert'`. Returns `false` if already in that mode. |
 | `modeLabel: string` | Display label, padded with spaces and including any pending key, such as `' NORMAL d_ '`. |
 | `getExpandedText(): string` | Text with paste markers expanded. Doesn't submit or change the buffer. Use it for drafts and confirm buttons. |
@@ -159,7 +169,7 @@ Both controls expose:
 | --- | --- | --- |
 | Normal | Vim commands, including no-ops at a boundary; keys that start or finish a sequence (`d`, `g`, `f`, …); submit | Keys that are not Vim commands (`q`, Space, …). In the input: also `j`, `k`, ↑, ↓ |
 | Insert | Every key goes to text editing; the `normalModeRemap` keys | Esc when it isn't the remap. In the input: ↑, ↓ |
-| Visual / visual-line | Commands and motions | Keys that are not Vim commands |
+| Visual / visual-line | Commands and motions | Keys that are not Vim commands (including ↑, ↓; and in the input: also `j`, `k`) |
 | Replace | Everything (submit is ignored) | none |
 
 ### Escape protocol
