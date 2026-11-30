@@ -3,6 +3,11 @@
   "version": "1.3.0",
   "description": "Vim style input editor for Pi",
   "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./mini": "./src/mini/index.ts",
+    "./package.json": "./package.json"
+  },
   "keywords": [
     "pi-package",
     "pi-extension",

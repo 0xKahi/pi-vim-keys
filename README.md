@@ -53,6 +53,84 @@ Example:
 }
 ```
 
+## Pi Mini Vim Engine
+
+Use pi-vim-keys' Vim engine in your own Pi extensions' custom modal inputs and editors.
+
+```sh
+bun add @0xkahi/pi-vim-keys
+```
+
+### Example
+
+Embed a multiline editor and a single-row input without replacing Pi's main editor.
+In this example, Tab changes focus, Enter in the editor submits, and Escape closes only when Vim doesn't use it.
+
+```ts
+import { PiMiniVim } from '@0xkahi/pi-vim-keys/mini';
+import type { ExtensionContext } from '@earendil-works/pi-coding-agent';
+import { type Component, type Focusable, matchesKey } from '@earendil-works/pi-tui';
+
+export function editNote(ctx: ExtensionContext) {
+  return ctx.ui.custom<{ name: string; body: string } | null>((tui, theme, _kb, done) => {
+    const vim = PiMiniVim.create({ tui, theme, cwd: ctx.cwd });
+    const name = vim.createInput({ placeholder: 'Note name' });
+    const body = vim.createEditor({
+      initialMode: 'insert',
+      onSubmit: text => done({ name: name.getExpandedText(), body: text }),
+    });
+
+    let active: typeof name | typeof body = body;
+    let focused = false;
+    function focus(next: typeof active) {
+      active.focused = false;
+      active = next;
+      active.focused = focused;
+      tui.requestRender();
+    }
+
+    const layer: Component & Focusable & { dispose(): void } = {
+      get focused() {
+        return focused;
+      },
+      set focused(value) {
+        focused = value;
+        active.focused = value;
+      },
+      render(width) {
+        return [...name.render(width), ...body.render(width)];
+      },
+      invalidate() {
+        name.invalidate();
+        body.invalidate();
+      },
+      handleInput(data) {
+        if (matchesKey(data, 'escape')) {
+          if (!active.handleEscape()) done(null);
+          return;
+        }
+        if (matchesKey(data, 'tab')) {
+          focus(active === name ? body : name);
+          return;
+        }
+        if (active === name) {
+          if (!name.handleInput(data)) {
+            // The layer can use j/k in normal mode to move to the editor.
+            if (data === 'j' || data === 'k') focus(body);
+          }
+        } else {
+          body.handleInput(data);
+        }
+      },
+      dispose() {
+        name.dispose();
+        body.dispose();
+      },
+    };
+    return layer;
+  });
+}
+```
 
 ## 📚 Documentation
 
@@ -64,4 +142,5 @@ Example:
 | **[Rex-mode paste](docs/rex-mode.md)** | Paste from the Rex client’s clipboard, configure toggle and paste keybindings, and keep the footer status visible |
 | **[Visual Mode](docs/visual-mode.md)** | Character-range selections, mode switching, movement, word motions, find character, selection editing, and surround |
 | **[Visual Line Mode](docs/visual-line-mode.md)** | Whole-line selections, mode switching, movement, word motions, find character, line editing, and surround |
+| **[Pi Mini Vim Engine](docs/pi-mini-vim.md)** | Developer guide for `@0xkahi/pi-vim-keys/mini`: `PiMiniVim.create()`, `createEditor`, `createInput`, options, methods, key handling, config inheritance, and embedding `MiniVimConfigSchema` |
 

@@ -11,6 +11,8 @@ const HARDWARE_CURSOR_SHAPES = {
 } satisfies Record<VimMode, string>;
 
 const RESET_HARDWARE_CURSOR_SHAPE = '\x1b[0 q';
+const FAKE_CURSOR_APC_START = '\x1b_pi:fc\x07';
+const FAKE_CURSOR_APC_END = '\x1b_pi:/fc\x07';
 const FAKE_CURSOR_STYLE_START = '\x1b[7m';
 const FAKE_CURSOR_STYLE_ENDS = ['\x1b[0m', '\x1b[27m'];
 
@@ -30,6 +32,10 @@ export class HardwareCursorController {
 
     this.tui.terminal.write(shape);
     this.lastAppliedShape = shape;
+  }
+
+  invalidate(): void {
+    this.lastAppliedShape = undefined;
   }
 
   restore(): void {
@@ -53,6 +59,17 @@ export class HardwareCursorController {
 
   private stripFakeCursorAfterMarker(line: string, markerIndex: number): string {
     const cursorStyleStartIndex = markerIndex + CURSOR_MARKER.length;
+
+    // Recent Pi versions wrap the fake cursor in APC markers instead of reverse-video escapes.
+    if (line.startsWith(FAKE_CURSOR_APC_START, cursorStyleStartIndex)) {
+      const cursorTextStartIndex = cursorStyleStartIndex + FAKE_CURSOR_APC_START.length;
+      const apcEndIndex = line.indexOf(FAKE_CURSOR_APC_END, cursorTextStartIndex);
+      if (apcEndIndex === -1) return line;
+
+      const cursorText = line.slice(cursorTextStartIndex, apcEndIndex);
+      return `${line.slice(0, cursorStyleStartIndex)}${cursorText}${line.slice(apcEndIndex + FAKE_CURSOR_APC_END.length)}`;
+    }
+
     if (!line.startsWith(FAKE_CURSOR_STYLE_START, cursorStyleStartIndex)) return line;
 
     const cursorTextStartIndex = cursorStyleStartIndex + FAKE_CURSOR_STYLE_START.length;
