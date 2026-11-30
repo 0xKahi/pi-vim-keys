@@ -8,7 +8,7 @@ export type FileSearchResult = {
   path: string;
 };
 
-type FindVimKeysConfigInput = { type: 'global' } | { type: 'project'; cwd: string };
+type FindVimKeysConfigInput = { type: 'global'; agentDir?: string } | { type: 'project'; cwd: string };
 
 export class PathUtil {
   static findFile(filePath: string): FileSearchResult {
@@ -18,12 +18,12 @@ export class PathUtil {
     return { exists: false, path: filePath };
   }
 
-  static findExtensionConfig(input: { type: 'global' }): FileSearchResult;
+  static findExtensionConfig(input: { type: 'global'; agentDir?: string }): FileSearchResult;
   static findExtensionConfig(input: { type: 'project'; cwd: string }): FileSearchResult;
   static findExtensionConfig(input: FindVimKeysConfigInput): FileSearchResult {
     switch (input.type) {
       case 'global': {
-        return PathUtil.findFile(PathUtil.getEtensionConfig([getAgentDir()]));
+        return PathUtil.findFile(PathUtil.getEtensionConfig([input.agentDir ?? getAgentDir()]));
       }
       case 'project': {
         return PathUtil.findFile(PathUtil.getEtensionConfig([input.cwd, '.pi']));

@@ -51,6 +51,7 @@ export class TextEditController {
   constructor(
     private readonly editor: Editor,
     private readonly host: EditorHostServices,
+    private readonly options: { lineMode?: 'single' | 'multi' } = {},
   ) {}
 
   delete(direction: DeleteDirection, opts: DeleteOptions = { saveToRegister: true }): boolean {
@@ -172,8 +173,10 @@ export class TextEditController {
   paste(direction: PasteDirection): boolean {
     if (!this.register) return false;
 
-    if (this.register.type === 'line') return this.pasteLinewiseRegister(direction);
-    return this.pasteText(this.register.lines.join('\n'), direction);
+    const singleLine = this.options.lineMode === 'single';
+    if (this.register.type === 'line' && !singleLine) return this.pasteLinewiseRegister(direction);
+    const text = this.register.lines.join('\n');
+    return this.pasteText(singleLine ? text.replace(/\r\n|[\r\n]/g, ' ') : text, direction);
   }
 
   newLine(direction: NewLineDirection, wrap = false): boolean {
