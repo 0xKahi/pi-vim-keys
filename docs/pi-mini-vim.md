@@ -276,3 +276,18 @@ If you don't use Zod, or your Zod version differs, validate the subtree with `Mi
 - **Theme:** colors come from the Pi `Theme`: border `borderMuted`, visual selection `selectedBg`, placeholder `dim`. Mode labels use the resolved mode colors.
 - **Duck typing:** Pi loads each extension with its own module instances, so don't use `instanceof MiniVimEditor` across packages. Check for the methods instead.
 - **Tests:** `create()` reads the real config files. Point `PI_CODING_AGENT_DIR` and `cwd` at empty temp directories to isolate tests. A fake `TUI` needs `requestRender()`, `getShowHardwareCursor()` and `terminal.write()`.
+
+## Examples
+
+### Mini Vim Input
+
+`model_select` from [pi-qol](https://github.com/0xKahi/pi-qol):
+
+![Mini Vim Input example](../assets/example-mini-vim-input.gif)
+
+### Mini Vim Editor
+
+`ask_user` modal from [pi-arsenal](https://github.com/0xKahi/pi-arsenal):
+
+![Mini Vim Editor example](../assets/example-mini-vim-editor.gif)
+
