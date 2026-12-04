@@ -1,5 +1,11 @@
 # @0xkahi/pi-vim-keys
 
+## 2.0.1
+
+### Patch Changes
+
+- 8c8955a: Add custom normal-mode `keybinds`, `interceptNormalSequence`, `getPendingKey()`, and `VimKeybindSchema`/keybind type exports to `@0xkahi/pi-vim-keys/mini`.
+
 ## 2.0.0
 
 ### Major Changes
