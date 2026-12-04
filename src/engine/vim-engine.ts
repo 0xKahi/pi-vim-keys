@@ -5,7 +5,7 @@ import { MovementController } from '../editor/movement-controller';
 import { TextEditController } from '../editor/text-edit-controller';
 import { getEditorInternals } from '../editor/types';
 import { VisualHighlightRenderer } from '../editor/visual-highlight-renderer';
-import { KeySequencer } from '../key-sequencer';
+import { KeySequencer, type PendingKey } from '../key-sequencer';
 import { MultiCharKeySequence } from '../key-sequencer/strategies/multi-char-sequence';
 import { PrintableCharKeySequence } from '../key-sequencer/strategies/printable-char-sequence';
 import { SchemaBasedKeySequence } from '../key-sequencer/strategies/schema-based-sequence';
@@ -15,7 +15,7 @@ import { SurroundPairs, type VimMode } from '../types';
 import { crayon } from '../utils/crayon.util';
 import { keyToPrintableChar } from '../utils/printable-char.util';
 import { formatModeLabel, isVisualMode } from '../utils/vim-mode.util';
-import type { VimEngineHost } from './types';
+import type { NormalSequenceLeader, VimEngineHost } from './types';
 
 type ReplaceSession = {
   entryCol: number;
@@ -23,6 +23,10 @@ type ReplaceSession = {
 };
 
 type CharSearchLeaderKey = 'f' | 'F';
+
+function isNormalSequenceLeader(leader: PendingKey['leader']): leader is NormalSequenceLeader {
+  return leader === 'g' || leader === 'd' || leader === 'y' || leader === 'f' || leader === 'F' || leader === 'r';
+}
 
 export class VimEngine {
   private mode: VimMode = 'normal';
@@ -58,10 +62,13 @@ export class VimEngine {
     return this.mode;
   }
 
+  getPendingKey(): PendingKey | null {
+    if (this.mode === 'altScreen' || this.mode === 'replace') return null;
+    return this.keySequences[this.mode].pendingKey;
+  }
+
   get modeLabel(): string {
-    const mode = this.mode;
-    const sequence = mode === 'altScreen' || mode === 'replace' ? undefined : this.keySequences[mode];
-    return formatModeLabel(mode, sequence?.pendingKey ?? undefined);
+    return formatModeLabel(this.mode, this.getPendingKey() ?? undefined);
   }
 
   setMode(mode: VimMode): boolean {
@@ -91,7 +98,7 @@ export class VimEngine {
 
   /**
    * True means Vim consumed this key, even when a command is a no-op. Pending
-   * and completed chords, submit, and host actions count as handled. Insert
+   * and completed built-in chords, submit, and accepted host actions count as handled. Insert
    * forwards text editing to the host; replace consumes even ignored keys.
    * False lets the owner handle unused keys once. Single-line controls leave
    * vertical navigation to the owner, and Escape is consumed only to apply
@@ -251,7 +258,14 @@ export class VimEngine {
 
     if (result === 'completed' && matched) {
       if (this.host.onAction && matched.leader === this.host.leaderSequences?.leader && matched.seqKey) {
-        this.host.onAction(matched.seqKey, { leader: true });
+        return this.host.onAction(matched.seqKey, { leader: true });
+      }
+
+      if (
+        matched.seqKey &&
+        isNormalSequenceLeader(matched.leader) &&
+        this.host.interceptNormalSequence?.({ leader: matched.leader, seqKey: matched.seqKey })
+      ) {
         return true;
       }
 
@@ -294,7 +308,7 @@ export class VimEngine {
       this.host.submit(data);
       return true;
     }
-    if (parsed && this.host.onAction?.(parsed, { leader: false })) return true;
+    if (this.host.onAction?.(parsed ?? '', { leader: false, raw: data })) return true;
     return result === 'completed' || cancelled;
   }
 

@@ -13,17 +13,22 @@ const escapeRemap = { type: 'single', key: 'escape' } as const;
 const kjRemap = { type: 'sequence', firstKey: 'k', secondKey: 'j' } as const;
 const up = '\x1b[A';
 const down = '\x1b[B';
+const spaceLeader = { leader: 'space', sequences: ['q'], timeout: 1000 } satisfies NonNullable<VimEngineHost['leaderSequences']>;
 
 function makeEngine({
   text = 'abc',
   lineMode = 'multi',
   remap = escapeRemap,
   onAction,
+  leaderSequences,
+  interceptNormalSequence,
 }: {
   text?: string;
   lineMode?: LineMode;
   remap?: ResolvedMiniVimConfig['normalModeRemap'];
   onAction?: VimEngineHost['onAction'];
+  leaderSequences?: VimEngineHost['leaderSequences'];
+  interceptNormalSequence?: VimEngineHost['interceptNormalSequence'];
 } = {}) {
   const terminal = { rows: 24, columns: 80, write() {} };
   const tui = new TuiMainScreen(terminal as unknown as ConstructorParameters<typeof TuiMainScreen>[0], false);
@@ -40,6 +45,8 @@ function makeEngine({
     lineMode,
     config: { toNormalModeSequence: normalModeRemapToSequence(remap), getModeColors: () => '#ffffff' },
     onAction,
+    leaderSequences,
+    interceptNormalSequence,
     getSelectionStyle,
     isFocused: () => false,
     notifyChange: value => editor.onChange?.(value),
@@ -139,7 +146,7 @@ describe('VimEngine input ownership', () => {
     expect(engine.handleInput('\r')).toBe(true);
     expect(submit).toHaveBeenCalledWith('\r');
     expect(engine.handleInput('q')).toBe(true);
-    expect(onAction).toHaveBeenCalledWith('q', { leader: false });
+    expect(onAction).toHaveBeenCalledWith('q', { leader: false, raw: 'q' });
   });
 
   it('consumes ignored keys in replace mode without submitting or falling back', () => {
@@ -152,6 +159,93 @@ describe('VimEngine input ownership', () => {
     expect(snapshot()).toEqual(before);
     expect(submit).not.toHaveBeenCalled();
     expect(fallback).not.toHaveBeenCalled();
+  });
+});
+
+describe('VimEngine normal sequence hooks', () => {
+  it('lets the host intercept gg before moving the cursor', () => {
+    const interceptNormalSequence = mock(() => true);
+    const { editor, engine } = makeEngine({ text: 'first\nlast', interceptNormalSequence });
+    interceptNormalSequence.mockClear();
+    engine.handleInput('G');
+    const cursor = editor.getCursor();
+    expect(cursor.line).toBe(1);
+
+    expect(engine.handleInput('g')).toBe(true);
+    expect(interceptNormalSequence).not.toHaveBeenCalled();
+    expect(engine.handleInput('g')).toBe(true);
+    expect(interceptNormalSequence).toHaveBeenCalledWith({ leader: 'g', seqKey: 'g' });
+    expect(editor.getCursor()).toEqual(cursor);
+  });
+
+  it('runs the built-in dd when the host declines to intercept', () => {
+    const interceptNormalSequence = mock(() => false);
+    const { editor, engine } = makeEngine({ text: 'first\nlast', interceptNormalSequence });
+
+    expect(engine.handleInput('d')).toBe(true);
+    expect(engine.handleInput('d')).toBe(true);
+    expect(interceptNormalSequence).toHaveBeenCalledWith({ leader: 'd', seqKey: 'd' });
+    expect(editor.getText()).toBe('last');
+  });
+
+  it.each([
+    ['f', 'a'],
+    ['F', 'a'],
+    ['r', 'z'],
+  ] as const)('passes the character payload for %s to the host', (leader, seqKey) => {
+    const interceptNormalSequence = mock(() => true);
+    const { engine } = makeEngine({ interceptNormalSequence });
+
+    expect(engine.handleInput(leader)).toBe(true);
+    expect(engine.handleInput(seqKey)).toBe(true);
+    expect(interceptNormalSequence).toHaveBeenCalledWith({ leader, seqKey });
+  });
+
+  it('lets a declined leader chord fall through without calling the interceptor', () => {
+    const onAction = mock(() => false);
+    const interceptNormalSequence = mock(() => true);
+    const { engine } = makeEngine({ onAction, leaderSequences: spaceLeader, interceptNormalSequence });
+    interceptNormalSequence.mockClear();
+
+    expect(engine.handleInput(' ')).toBe(true);
+    expect(engine.handleInput('q')).toBe(false);
+    expect(onAction).toHaveBeenCalledWith('q', { leader: true });
+    expect(interceptNormalSequence).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['q', 'q'],
+    ['abc', ''],
+  ])('passes raw input %s to a direct action that declines it', (raw, key) => {
+    const onAction = mock(() => false);
+    const { engine } = makeEngine({ onAction });
+
+    expect(engine.handleInput(raw)).toBe(false);
+    expect(onAction).toHaveBeenCalledWith(key, { leader: false, raw });
+  });
+
+  it('reports pending keys until completion or Escape, and none in replace mode', () => {
+    const { engine } = makeEngine({ onAction: () => true, leaderSequences: spaceLeader });
+
+    expect(engine.getPendingKey()).toBeNull();
+    engine.handleInput('g');
+    expect(engine.getPendingKey()).toEqual({ leader: 'g' });
+    engine.handleInput('g');
+    expect(engine.getPendingKey()).toBeNull();
+
+    engine.handleInput(' ');
+    expect(engine.getPendingKey()).toEqual({ leader: 'space' });
+    engine.handleInput('q');
+    expect(engine.getPendingKey()).toBeNull();
+
+    engine.handleInput(' ');
+    expect(engine.getPendingKey()).toEqual({ leader: 'space' });
+    expect(engine.handleEscape()).toBe(true);
+    expect(engine.getPendingKey()).toBeNull();
+
+    engine.handleInput('R');
+    expect(engine.getMode()).toBe('replace');
+    expect(engine.getPendingKey()).toBeNull();
   });
 });
 

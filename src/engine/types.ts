@@ -10,6 +10,12 @@ export type VimEngineConfig = {
   getModeColors(mode: VimMode): string;
 };
 
+export type NormalSequenceLeader = 'g' | 'd' | 'y' | 'f' | 'F' | 'r';
+export type NormalSequenceMatch = {
+  leader: NormalSequenceLeader;
+  seqKey: string;
+};
+
 export type VimEngineHost = EditorHostServices & {
   editor: Editor;
   tui: TUI;
@@ -17,7 +23,8 @@ export type VimEngineHost = EditorHostServices & {
   submit(data: string): void;
   lineMode: LineMode;
   config: VimEngineConfig;
-  onAction?: (key: string, opts: { leader: boolean }) => boolean;
+  onAction?: (key: string, opts: { leader: boolean; raw?: string }) => boolean;
+  interceptNormalSequence?: (seq: NormalSequenceMatch) => boolean;
   leaderSequences?: TimeBasedSequenceOpts;
   onModeChange?: (mode: VimMode) => void;
   getSelectionStyle(text: string): string;

@@ -167,3 +167,4 @@ export const KeybindWithLeaderKeySchema = z.templateLiteral([z.literal('<leader>
 
 export const KeybindWithModifierSchema = z.templateLiteral([ModifierKeySchema, z.literal('+'), BaseKeyBindSchema]);
 export const VimKeybindSchema = z.union([KeybindWithLeaderKeySchema, KeybindWithModifierSchema]);
+export type VimKeybind = z.infer<typeof VimKeybindSchema>;

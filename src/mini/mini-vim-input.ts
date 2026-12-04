@@ -79,6 +79,9 @@ export class MiniVimInput extends MiniVimControl {
   override handleInput(data: string): boolean {
     if (this.pendingPaste === undefined) {
       if (this.getMode() !== 'insert' || !data.startsWith(PASTE_START)) {
+        if (this.getMode() === 'normal' && this.hasDirectKeybindMatch(data)) {
+          return super.handleInput(data);
+        }
         // Raw LF can match both Ctrl+J (newline) and Enter (submit) in legacy terminals.
         if (getKeybindings().matches(data, 'tui.input.newLine')) return true;
         return super.handleInput(data);
