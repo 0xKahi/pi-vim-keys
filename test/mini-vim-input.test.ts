@@ -122,6 +122,33 @@ it('consumes newline keys without changing text or submitting in insert mode', (
   expect(onChange).not.toHaveBeenCalled();
 });
 
+it('runs the normal-mode Ctrl+J keybind for raw LF and CSI-u without inserting or submitting', () => {
+  setKeybindings(new KeybindingsManager(TUI_KEYBINDINGS, { 'tui.input.newLine': 'ctrl+j' }));
+  const handler = mock(() => {});
+  const onSubmit = mock((_text: string) => {});
+  const { input } = makeInput({ initialText: 'note', onSubmit, keybinds: { 'ctrl+j': handler } });
+  expect(input.handleInput('\n')).toBe(true);
+  expect(handler).toHaveBeenCalledTimes(1);
+  expect(input.handleInput('\x1b[106;5u')).toBe(true);
+  expect(handler).toHaveBeenCalledTimes(2);
+  expect(input.getValue()).toBe('note');
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it('still consumes raw LF without a normal-mode Ctrl+J keybind or while in insert mode', () => {
+  const handler = mock(() => {});
+  const onSubmit = mock((_text: string) => {});
+  const { input: unbound } = makeInput({ initialText: 'note', onSubmit });
+  const { input: inserting } = makeInput({ initialText: 'note', initialMode: 'insert', onSubmit, keybinds: { 'ctrl+j': handler } });
+
+  for (const input of [unbound, inserting]) {
+    expect(input.handleInput('\n')).toBe(true);
+    expect(input.getValue()).toBe('note');
+  }
+  expect(handler).not.toHaveBeenCalled();
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
 it.each(['normal', 'insert'] as const)('submits untrimmed text from %s mode without clearing', initialMode => {
   const onSubmit = mock((_text: string) => {});
   const { input } = makeInput({ initialMode, initialText: '  note  ', onSubmit });

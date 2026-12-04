@@ -1,16 +1,20 @@
 import type { Theme } from '@earendil-works/pi-coding-agent';
-import { Editor, getKeybindings, type TUI } from '@earendil-works/pi-tui';
+import { Editor, getKeybindings, type KeyId, matchesKey, type TUI } from '@earendil-works/pi-tui';
 import { getEditorInternals } from '../editor/types';
 import type { LineMode, VimEngineConfig } from '../engine/types';
 import { VimEngine } from '../engine/vim-engine';
+import type { PendingKey } from '../key-sequencer';
 import type { VimMode } from '../types';
+import { partitionVimKeybinds } from '../utils/partition-keybinds';
 import { getSelectionStyle, toEditorTheme } from './mini-theme';
-import type { CommonOptions } from './types';
+import type { CommonOptions, MiniVimKeybindHandler } from './types';
 
 export abstract class MiniVimControl extends Editor {
   protected readonly engine: VimEngine;
   private readonly trimOnSubmit: boolean;
   private readonly clearOnSubmit: boolean;
+  private readonly leaderKeybinds: Map<string, MiniVimKeybindHandler>;
+  private readonly directKeybinds: Map<string, MiniVimKeybindHandler>;
 
   constructor(tui: TUI, theme: Theme, config: VimEngineConfig, options: CommonOptions, lineMode: LineMode) {
     super(tui, toEditorTheme(theme));
@@ -19,6 +23,10 @@ export abstract class MiniVimControl extends Editor {
     this.clearOnSubmit = options.submit?.clear ?? false;
     // Disable Editor's built-in submit, including its backslash/Enter workaround.
     this.disableSubmit = true;
+
+    const partitioned = options.keybinds ? partitionVimKeybinds(options.keybinds, { validate: true }) : undefined;
+    this.leaderKeybinds = partitioned?.leaderMap ?? new Map();
+    this.directKeybinds = partitioned?.directMap ?? new Map();
 
     let onModeChange: ((mode: VimMode) => void) | undefined;
 
@@ -29,6 +37,9 @@ export abstract class MiniVimControl extends Editor {
       submit: () => this.submitText(),
       lineMode,
       config,
+      leaderSequences: partitioned?.leaderSequences,
+      onAction: this.leaderKeybinds.size > 0 || this.directKeybinds.size > 0 ? (key, opts) => this.handleCustomKeybind(key, opts) : undefined,
+      interceptNormalSequence: options.interceptNormalSequence,
       onModeChange: mode => onModeChange?.(mode),
       getSelectionStyle: text => getSelectionStyle(theme, text),
       isFocused: () => this.focused,
@@ -55,6 +66,9 @@ export abstract class MiniVimControl extends Editor {
 
   override handleInput(data: string): boolean {
     const mode = this.getMode();
+    if (mode === 'normal' && this.engine.getPendingKey() === null && this.hasDirectKeybindMatch(data)) {
+      return this.handleDirectKeybind(data);
+    }
     const kb = getKeybindings();
     // Like pi-tui's Editor, the newline binding wins in insert mode: raw LF can match both Ctrl+J and Enter.
     const isInsertNewLine = mode === 'insert' && kb.matches(data, 'tui.input.newLine');
@@ -73,6 +87,10 @@ export abstract class MiniVimControl extends Editor {
     return this.engine.getMode();
   }
 
+  getPendingKey(): PendingKey | null {
+    return this.engine.getPendingKey();
+  }
+
   setMode(mode: 'normal' | 'insert'): boolean {
     return this.engine.setMode(mode);
   }
@@ -87,6 +105,36 @@ export abstract class MiniVimControl extends Editor {
 
   protected handleEditorInput(data: string): void {
     super.handleInput(data);
+  }
+
+  protected hasDirectKeybindMatch(data: string): boolean {
+    for (const keybind of this.directKeybinds.keys()) {
+      if (matchesKey(data, keybind as KeyId)) return true;
+    }
+    return false;
+  }
+
+  private handleDirectKeybind(data: string): boolean {
+    for (const [keybind, handler] of this.directKeybinds) {
+      if (matchesKey(data, keybind as KeyId)) {
+        return handler() !== false;
+      }
+    }
+    return false;
+  }
+
+  private handleCustomKeybind(key: string, opts: { leader: boolean; raw?: string }): boolean {
+    if (opts.leader) {
+      const handler = this.leaderKeybinds.get(key);
+      if (!handler) return false;
+      return handler() !== false;
+    }
+    if (opts.raw !== undefined) {
+      return this.handleDirectKeybind(opts.raw);
+    }
+    const handler = this.directKeybinds.get(key);
+    if (!handler) return false;
+    return handler() !== false;
   }
 
   private submitText(): void {

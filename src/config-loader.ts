@@ -4,9 +4,9 @@ import { type ZodSafeParseResult, z } from 'zod';
 import { DEFAULT_KEY_TIMEOUT, DEFAULT_LEADER_KEY } from './constants';
 import type { TimeBasedSequenceOpts } from './key-sequencer/strategies/time-based-sequence';
 import { type PartialPiVimKeysConfig, PartialPiVimKeysConfigSchema, type PiVimKeysConfig, PiVimKeysConfigSchema } from './schemas/config.schema';
-import { KeybindWithLeaderKeySchema, VimBaseKeySequenceSchema } from './schemas/key.schema';
 import type { CombinedKeybindId } from './schemas/keybind.schema';
-import type { VimKeyId, VimMode } from './types';
+import type { VimMode } from './types';
+import { partitionVimKeybinds } from './utils/partition-keybinds';
 import { PathUtil } from './utils/path.util';
 
 export class ConfigLoader {
@@ -125,17 +125,9 @@ export class ConfigLoader {
   }
 
   private initializeAppKeybindingMaps() {
-    for (const [vimKeybind, keybind] of Object.entries(this.config.keybinds)) {
-      if (KeybindWithLeaderKeySchema.safeParse(vimKeybind).success) {
-        const key = vimKeybind.slice('<leader>'.length);
-        const res = VimBaseKeySequenceSchema.safeParse(key);
-        if (res.success) {
-          this.leaderKeyToAppKeybindingMap.set(res.data, keybind);
-        }
-      } else {
-        this.keyToAppKeybindingMap.set(vimKeybind as VimKeyId, keybind);
-      }
-    }
+    const { leaderMap, directMap } = partitionVimKeybinds(this.config.keybinds);
+    this.leaderKeyToAppKeybindingMap = leaderMap;
+    this.keyToAppKeybindingMap = directMap;
   }
 
   private loadConfig(path: string): ZodSafeParseResult<PartialPiVimKeysConfig> {

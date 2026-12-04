@@ -7,7 +7,7 @@ import type { Theme } from '@earendil-works/pi-coding-agent';
 import { getKeybindings, KeybindingsManager, setKeybindings, TUI_KEYBINDINGS, TuiMainScreen } from '@earendil-works/pi-tui';
 import { crayon } from '../src/utils/crayon.util';
 
-const { PiMiniVim, MiniVimConfigSchema } = mini;
+const { PiMiniVim, MiniVimConfigSchema, VimKeybindSchema } = mini;
 const theme = {
   fg: (_name: string, text: string) => text,
   bg: (_name: string, text: string) => text,
@@ -105,5 +105,13 @@ it('exposes project config errors and falls back to the valid global layer', () 
 });
 
 it('imports through the package subpath without an extension registration export', () => {
-  expect(Object.keys(mini).sort()).toEqual(['MiniVimConfigSchema', 'MiniVimEditor', 'MiniVimInput', 'PiMiniVim']);
+  expect(Object.keys(mini).sort()).toEqual(['MiniVimConfigSchema', 'MiniVimEditor', 'MiniVimInput', 'PiMiniVim', 'VimKeybindSchema']);
+});
+
+it('validates keybinds through the exported schema', () => {
+  expect(VimKeybindSchema.safeParse('<leader>s').success).toBe(true);
+  expect(VimKeybindSchema.safeParse('<leader>gc').success).toBe(true);
+  expect(VimKeybindSchema.safeParse('ctrl+k').success).toBe(true);
+  expect(VimKeybindSchema.safeParse('gg').success).toBe(false);
+  expect(VimKeybindSchema.safeParse('<leader>').success).toBe(false);
 });

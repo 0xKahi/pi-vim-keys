@@ -11,6 +11,8 @@
   - [Control options](#control-options)
   - [Control methods](#control-methods)
 - [Key handling](#key-handling)
+  - [Custom keybinds](#custom-keybinds)
+  - [Intercepting Vim sequences](#intercepting-vim-sequences)
 - [Configuration](#configuration)
 - [Embedding the config schema](#embedding-the-config-schema)
 - [Integration notes](#integration-notes)
@@ -62,8 +64,8 @@ The [README example](../README.md#pi-mini-vim-engine) shows a two-control layer 
 
 `@0xkahi/pi-vim-keys/mini` exports:
 
-- **Values:** `PiMiniVim`, `MiniVimConfigSchema`, `MiniVimEditor`, `MiniVimInput`
-- **Types:** `MiniVimFactory`, `MiniVimConfig`, `ResolvedMiniVimConfig`, `VimMode`, `CommonOptions`, `MiniVimEditorOptions`, `MiniVimInputOptions`, `MiniVimModePrefixLabels`
+- **Values:** `PiMiniVim`, `MiniVimConfigSchema`, `MiniVimEditor`, `MiniVimInput`, `VimKeybindSchema`
+- **Types:** `MiniVimFactory`, `MiniVimConfig`, `ResolvedMiniVimConfig`, `VimMode`, `CommonOptions`, `MiniVimEditorOptions`, `MiniVimInputOptions`, `MiniVimModePrefixLabels`, `VimKeybind`, `MiniVimKeybindHandler`, `MiniVimKeybinds`, `NormalSequenceLeader`, `NormalSequenceMatch`, `PendingKey`
 
 ### `PiMiniVim.create()`
 
@@ -123,13 +125,13 @@ Single-row rules:
 
 - `render(width)` always returns exactly one row for any width ≥ 1. It has no border and scrolls horizontally to keep the caret visible.
 - With `modePrefix`, the row reads like `V <value>`. Default single-character letters take two columns (`<letter> `); custom labels take `visibleWidth(label) + 1` columns, and passing `''` omits the prefix for that mode. The prefix is dropped when the width can't fit both it and the caret.
-- The value never contains a line break. Newline keys (`tui.input.newLine`) are ignored (consumed) in all modes, and pasted line breaks become spaces.
+- The value never contains a line break. Newline keys (`tui.input.newLine`) are consumed unless matched by a [custom keybind](#custom-keybinds) in normal mode. Pasted line breaks become spaces.
 - `o` and `O` do nothing, and `dd` clears the value. Line-wise yanks paste inline.
 - In normal mode, `j`, `k`, ↑ and ↓ fall through to your layer. In insert mode, ↑ and ↓ fall through.
 
 ### Control options
 
-Both `createEditor` and `createInput` accept:
+`MiniVimEditorOptions` and `MiniVimInputOptions` share `CommonOptions`:
 
 | Option | Default | Description |
 | --- | --- | --- |
@@ -141,6 +143,8 @@ Both `createEditor` and `createInput` accept:
 | `onSubmit(text)` | none | Called with the expanded text (paste markers replaced by their content) when the submit key is pressed. |
 | `onChange(text)` | none | Called when the user edits the text. |
 | `onModeChange(mode)` | none | Called on every mode change after construction, from user keys or `setMode()`. Does not fire for `initialMode`. |
+| `keybinds` | none | `MiniVimKeybinds`: developer-defined [normal-mode keybinds](#custom-keybinds) for this control. |
+| `interceptNormalSequence` | none | `(seq: NormalSequenceMatch) => boolean`: optionally consume a [built-in normal-mode sequence](#intercepting-vim-sequences) before it runs. |
 
 > pi-tui's `Editor` trims and clears on submit. Set `submit: { trim: true, clear: true }` if you relied on that.
 
@@ -154,6 +158,7 @@ Both controls expose:
 | `handleEscape(): boolean` | Same as `handleInput('\x1b')`. Returns `true` only when Vim used Esc. |
 | `getMode(): VimMode` | Runtime values are `'normal' \| 'insert' \| 'visual' \| 'visualLine' \| 'replace'`. The shared `VimMode` TypeScript union also includes `'altScreen'`, though mini controls never enter it. |
 | `setMode(mode): boolean` | Switch to `'normal'` or `'insert'`. Returns `false` if already in that mode. |
+| `getPendingKey(): PendingKey \| null` | Pending key for the active mode, or `null`. `PendingKey` is `{ leader: VimKeyId; seqKey?: string }`. Use it to show hints like `<leader>` or `g` in your modal footer. |
 | `modeLabel: string` | Display label, padded with spaces and including any pending key, such as `' NORMAL d_ '`. |
 | `getExpandedText(): string` | Text with paste markers expanded. Doesn't submit or change the buffer. Use it for drafts and confirm buttons. |
 | `focused: boolean` | Set it from your layer. Focus applies the mode's cursor shape. Blur restores the terminal default and keeps text, caret and mode. |
@@ -167,7 +172,7 @@ Both controls expose:
 
 | Mode | Handled (`true`) | Falls through (`false`) |
 | --- | --- | --- |
-| Normal | Vim commands, including no-ops at a boundary; keys that start or finish a sequence (`d`, `g`, `f`, …); submit | Keys that are not Vim commands (`q`, Space, …). In the input: also `j`, `k`, ↑, ↓ |
+| Normal | Vim commands, including no-ops at a boundary; keys that start or finish a built-in sequence (`d`, `g`, `f`, …); consumed custom keybinds; submit | Custom keybinds whose handlers return `false`; unbound keys (`q`, Space without a leader binding, …). In the input: also `j`, `k`, ↑, ↓ |
 | Insert | Every key goes to text editing; the `normalModeRemap` keys | Esc when it isn't the remap. In the input: ↑, ↓ |
 | Visual / visual-line | Commands and motions | Keys that are not Vim commands (including ↑, ↓; and in the input: also `j`, `k`) |
 | Replace | Everything (submit is ignored) | none |
@@ -178,7 +183,7 @@ Esc is handled only when Vim uses it:
 
 - it is the `normalModeRemap` key in insert mode (the default remap is `escape`);
 - it leaves visual, visual-line or replace mode;
-- it cancels a pending normal-mode sequence such as `d`.
+- it cancels a pending normal-mode sequence such as `d` or a pending `<leader>` chord.
 
 Otherwise `handleEscape()` returns `false` and changes nothing. With the default remap, the first Esc leaves insert mode and the second reaches your layer. With a sequence remap such as `kj`, Esc in insert mode goes straight to your layer, the same as in the main editor.
 
@@ -192,9 +197,61 @@ if (!control.handleEscape() && control.getMode() === 'insert') control.setMode('
 
 Pi's `tui.input.submit` binding (Enter by default, or the user's remap) submits from normal and insert mode. The value is untrimmed and the control is not cleared unless `submit` says so.
 
+### Custom keybinds
+
+Pass `keybinds` to `createEditor` or `createInput` to register handlers on that control:
+
+```ts
+type MiniVimKeybindHandler = () => boolean | void;
+type MiniVimKeybinds = Partial<Record<VimKeybind, MiniVimKeybindHandler>>;
+```
+
+- **Leader chords:** `<leader>` followed by one or two characters, such as `'<leader>x'` or `'<leader>ab'`. Space starts the chord, with a 1000 ms timeout. Space only acts as a leader if you register at least one `<leader>` binding on the control.
+- **Direct modifier bindings:** `<modifier>+<baseKey>`, such as `'ctrl+k'`, `'alt+p'` or `'ctrl+j'`.
+
+The control validates keys with `VimKeybindSchema` at construction. Invalid keys such as `'gg'` or `'<leader>'` throw a Zod validation error. Handlers run only in normal mode, never in insert, visual, visual-line or replace mode.
+
+Return `void` or `true` to consume the key (`handleInput` returns `true`). Return `false` to let the key fall through to your layer (`handleInput` returns `false`). For a leader chord, the initial Space is still consumed; only the completing key falls through when the handler returns `false`. Esc cancels a pending leader chord and returns `true`. A handler can safely call `control.dispose()`.
+
+```ts
+const input = vim.createInput({
+  keybinds: {
+    '<leader>x': (): void => {
+      input.dispose();
+    },
+    'ctrl+j': () => false, // Let the layer handle the key.
+  },
+});
+```
+
+Direct modifier bindings use `matchesKey` for terminal-aware decoding. Legacy terminals can send the same bytes for Ctrl+I and Tab, Ctrl+M and Enter, or Ctrl+J and LF (newline). In normal mode, a matching direct binding takes precedence over `tui.input.submit` and over `MiniVimInput` consuming `tui.input.newLine`. That lets `ctrl+j` run a normal-mode handler without inserting a newline.
+
+### Intercepting Vim sequences
+
+Use `interceptNormalSequence` to handle a built-in sequence before Vim executes it:
+
+```ts
+type NormalSequenceLeader = 'g' | 'd' | 'y' | 'f' | 'F' | 'r';
+type NormalSequenceMatch = { leader: NormalSequenceLeader; seqKey: string };
+```
+
+The callback runs when `gg`, `ge`, `gE`, `dd`, `yy`, `f<char>`, `F<char>` or `r<char>` completes in normal mode. Return `true` to consume the sequence and skip the built-in command, or `false` to let Vim execute it. It does not run for `<leader>` chords or outside normal mode.
+
+For example, in a picker you can use `gg` to select the first item instead of moving the caret:
+
+```ts
+const input = vim.createInput({
+  interceptNormalSequence: ({ leader, seqKey }) => {
+    if (leader !== 'g' || seqKey !== 'g') return false;
+    selectFirstItem();
+    return true;
+  },
+});
+```
+
 ### What mini controls never do
 
-They never run pi-vim-keys `keybinds` (Pi app actions, `pi.vimKeys.*`, `pi.vimKeys.event:*`), and Space has no leader meaning. There is also no Rex-mode, alt-screen mode, autocomplete or prompt history.
+They never run `keybinds` from user or project pi-vim-keys config (Pi app actions, `pi.vimKeys.*`, `pi.vimKeys.event:*`). Only handlers you register on the control can run as custom keybinds. There is also no Rex-mode, alt-screen mode, autocomplete or prompt history.
 
 ## Configuration
 
@@ -207,7 +264,7 @@ Only two keys apply:
 | `colors` | Merged per mode. A layer overrides only the modes it sets. |
 | `normalModeRemap` | Replaced whole. The last layer that sets it wins. |
 
-`keybinds`, `rexMode` and any other keys are ignored, even when valid.
+Config file keys such as `keybinds` and `rexMode` are ignored, even when valid. To add custom keybinds, pass them as a [control option](#control-options), not in `PiMiniVim.create({ config })`.
 
 ### Inheritance order
 

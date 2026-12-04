@@ -14,8 +14,9 @@ import {
   TuiMainScreen,
   visibleWidth,
 } from '@earendil-works/pi-tui';
+import { ZodError } from 'zod';
 import { resolveVimConfig, toVimEngineConfig } from '../src/config/resolve-vim-config';
-import type { VimEngineConfig } from '../src/engine/types';
+import type { NormalSequenceMatch, VimEngineConfig } from '../src/engine/types';
 import { MiniVimEditor, type MiniVimEditorOptions } from '../src/mini/mini-vim-editor';
 import type { VimMode } from '../src/types';
 import { crayon } from '../src/utils/crayon.util';
@@ -110,6 +111,120 @@ it('exposes the pending normal-mode key in the mode label', () => {
   editor.handleInput('d');
   expect(editor.modeLabel).toContain('d_');
   expect(crayon.stripAnsi(editor.render(40).at(-1) ?? '')).toContain(editor.modeLabel);
+});
+
+it('runs one- and two-character leader chords and a direct modifier chord in normal mode', () => {
+  const single = mock(() => {});
+  const double = mock(() => {});
+  const direct = mock(() => {});
+  const interceptNormalSequence = mock((_seq: NormalSequenceMatch) => true);
+  const { editor } = makeEditor({
+    initialText: 'word',
+    keybinds: { '<leader>s': single, '<leader>gc': double, 'ctrl+k': direct },
+    interceptNormalSequence,
+  });
+
+  expect(editor.handleInput(' ')).toBe(true);
+  expect(editor.getPendingKey()).toEqual({ leader: 'space' });
+  expect(single).not.toHaveBeenCalled();
+  expect(editor.handleInput('s')).toBe(true);
+  expect(editor.getPendingKey()).toBeNull();
+  expect(single).toHaveBeenCalledTimes(1);
+
+  expect(editor.handleInput(' ')).toBe(true);
+  expect(editor.handleInput('g')).toBe(true);
+  expect(double).not.toHaveBeenCalled();
+  expect(editor.handleInput('c')).toBe(true);
+  expect(editor.getPendingKey()).toBeNull();
+  expect(double).toHaveBeenCalledTimes(1);
+  expect(interceptNormalSequence).not.toHaveBeenCalled();
+
+  expect(editor.handleInput('\x0b')).toBe(true);
+  expect(direct).toHaveBeenCalledTimes(1);
+  expect(editor.getText()).toBe('word');
+});
+
+it('does not dispatch custom keybinds in insert mode', () => {
+  const handler = mock(() => {});
+  const { editor } = makeEditor({ initialMode: 'insert', keybinds: { '<leader>s': handler, 'ctrl+k': handler } });
+  for (const key of [' ', 's', '\x0b']) editor.handleInput(key);
+  expect(editor.getText()).toBe(' s');
+  expect(handler).not.toHaveBeenCalled();
+});
+
+it.each(['gg', '<leader>'])('throws a ZodError for an invalid custom keybind (%s)', key => {
+  const keybinds = { [key]: () => {} };
+  expect(() => makeEditor({ keybinds })).toThrow(ZodError);
+});
+
+it.each([undefined, true, false])('uses the handler return value (%s) for direct and leader bindings', result => {
+  const direct = mock(() => result);
+  const leader = mock(() => result);
+  const { editor } = makeEditor({ keybinds: { 'ctrl+k': direct, '<leader>s': leader } });
+  expect(editor.handleInput('\x0b')).toBe(result !== false);
+  expect(direct).toHaveBeenCalledTimes(1);
+  expect(editor.handleInput(' ')).toBe(true);
+  expect(editor.handleInput('s')).toBe(result !== false);
+  expect(leader).toHaveBeenCalledTimes(1);
+  expect(editor.getPendingKey()).toBeNull();
+});
+
+it('gives Ctrl+M precedence over submit even if the handler returns false', () => {
+  const onSubmit = mock((_text: string) => {});
+  const handler = mock(() => false);
+  const { editor } = makeEditor({ onSubmit, keybinds: { 'ctrl+m': handler } });
+  expect(editor.handleInput('\r')).toBe(false);
+  expect(handler).toHaveBeenCalledTimes(1);
+  expect(onSubmit).not.toHaveBeenCalled();
+});
+
+it('cancels a pending leader chord on Escape without invoking the handler', () => {
+  const handler = mock(() => {});
+  const { editor } = makeEditor({ keybinds: { '<leader>s': handler } });
+  expect(editor.handleInput(' ')).toBe(true);
+  expect(editor.getPendingKey()).toEqual({ leader: 'space' });
+  expect(editor.handleEscape()).toBe(true);
+  expect(editor.getPendingKey()).toBeNull();
+  editor.handleInput('s');
+  expect(handler).not.toHaveBeenCalled();
+});
+
+it('lets a completed leader handler dispose the control', () => {
+  const handler = mock(() => editor.dispose());
+  const { editor } = makeEditor({ keybinds: { '<leader>s': handler } });
+  expect(editor.handleInput(' ')).toBe(true);
+  expect(editor.handleInput('s')).toBe(true);
+  expect(handler).toHaveBeenCalledTimes(1);
+  expect(editor.getPendingKey()).toBeNull();
+});
+
+it('can intercept gg without moving the cursor or allow dd to delete the line', () => {
+  const interceptNormalSequence = mock((seq: NormalSequenceMatch) => seq.leader === 'g');
+  const { editor } = makeEditor({ initialText: 'one\ntwo', interceptNormalSequence });
+  const cursor = editor.getCursor();
+  expect(editor.handleInput('g')).toBe(true);
+  expect(editor.getPendingKey()).toEqual({ leader: 'g' });
+  expect(interceptNormalSequence).not.toHaveBeenCalled();
+  expect(editor.handleInput('g')).toBe(true);
+  expect(editor.getPendingKey()).toBeNull();
+  expect(interceptNormalSequence).toHaveBeenLastCalledWith({ leader: 'g', seqKey: 'g' });
+  expect(editor.getCursor()).toEqual(cursor);
+
+  expect(editor.handleInput('d')).toBe(true);
+  expect(editor.handleInput('d')).toBe(true);
+  expect(interceptNormalSequence).toHaveBeenLastCalledWith({ leader: 'd', seqKey: 'd' });
+  expect(editor.getText()).toBe('one');
+});
+
+it.each(['f', 'F', 'r'] as const)('passes the typed character to the %s sequence interceptor', leader => {
+  const interceptNormalSequence = mock((_seq: NormalSequenceMatch) => true);
+  const { editor } = makeEditor({ initialText: 'aba', cursor: 'start', interceptNormalSequence });
+  expect(editor.handleInput(leader)).toBe(true);
+  expect(editor.handleInput('b')).toBe(true);
+  expect(interceptNormalSequence).toHaveBeenCalledTimes(1);
+  expect(interceptNormalSequence).toHaveBeenCalledWith({ leader, seqKey: 'b' });
+  expect(editor.getText()).toBe('aba');
+  expect(editor.getCursor()).toEqual({ line: 0, col: 0 });
 });
 
 it('moves by word in normal mode', () => {
