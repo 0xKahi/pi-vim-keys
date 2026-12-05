@@ -32,7 +32,8 @@ This file maps Vim-style triggers to the actions they invoke:
 - `VIM_KEYS_EDITOR_KEYBINDINGS` lists built-in editor actions, currently `pi.vimKeys.altScreenMode`, `pi.vimKeys.toggleRexMode`, and `pi.vimKeys.rexPaste`.
 - `VimKeysEditorKeybindSchema` is a `z.enum()` over its keys, with inferred type `VimKeysEditorKeybindingId`.
 - `ExternalExtensionKeybindSchema` (renamed from `ExtensionKeybindSchema`) is a template-literal schema for external extension events; the user-facing prefix remains `pi.vimKeys.event:<string>`.
-- `CombinedKeybindSchema` unions `VimKeysEditorKeybindSchema`, `ExternalExtensionKeybindSchema`, and `AppKeybindingSchema`; this is the value type stored under each configured Vim keybind. The built-in editor actions have no default bindings.
+- `CommandKeybindSchema` accepts `pi.vimKeys.command:<name>` targets for extension-registered slash commands, with a non-empty name and optional arguments.
+- `CombinedKeybindSchema` unions `VimKeysEditorKeybindSchema`, `ExternalExtensionKeybindSchema`, `CommandKeybindSchema`, and `AppKeybindingSchema`; this is the value type stored under each configured Vim keybind. The built-in editor actions have no default bindings.
 
 ### `config.schema.ts` — Top-level configuration
 
@@ -42,7 +43,7 @@ This file composes the previous layers into the user-facing config object:
 - `ModeColorConfigSchema` defines optional hex colors for `normal`, `insert`, `visual`, `visualLine`, `replace`, and `altScreen` modes, each with a default (`altScreen`: `#ED7892`).
 - `NormalModeSingleKeySchema` and `NormalModeSequenceSchema` describe the two ways to return to normal mode: a single key (default `escape`) or a two-key sequence.
 - `NormalModeConfigSchema` is the union of those two shapes.
-- `KeybindConfigSchema` is a `z.partialRecord(VimKeybindSchema, CombinedKeybindSchema)`, meaning each key is a valid Vim keybind and each value is a built-in editor action, application action, or external extension event. The record defaults to `{}`.
+- `KeybindConfigSchema` is a `z.partialRecord(VimKeybindSchema, CombinedKeybindSchema)`, meaning each key is a valid Vim keybind and each value is a built-in editor action, application action, external extension event, or extension-registered slash command. The record defaults to `{}`.
 - `rexMode.alwaysShowStatus` is a boolean, defaulting to `false`; when `true`, the footer also shows Rex-mode status when off or unavailable.
 - `PiVimKeysConfigSchema` is the full, default-populated configuration schema with `$schema`, `colors`, `normalModeRemap`, `keybinds`, and `rexMode` fields.
 - `PartialPiVimKeysConfigSchema` is an optional variant of the same shape used when loading raw config files before merging with defaults.

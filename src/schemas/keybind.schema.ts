@@ -36,5 +36,7 @@ export const VimKeysEditorKeybindSchema = z.enum(
 export type VimKeysEditorKeybindingId = z.infer<typeof VimKeysEditorKeybindSchema>;
 
 export const ExternalExtensionKeybindSchema = z.templateLiteral([z.literal('pi.vimKeys.event:'), z.string()]);
-export const CombinedKeybindSchema = z.union([VimKeysEditorKeybindSchema, ExternalExtensionKeybindSchema, AppKeybindingSchema]);
+export const COMMAND_KEYBIND_PREFIX = 'pi.vimKeys.command:';
+export const CommandKeybindSchema = z.templateLiteral([z.literal(COMMAND_KEYBIND_PREFIX), z.string().regex(/[^\s/][\s\S]*/)]);
+export const CombinedKeybindSchema = z.union([VimKeysEditorKeybindSchema, CommandKeybindSchema, ExternalExtensionKeybindSchema, AppKeybindingSchema]);
 export type CombinedKeybindId = z.infer<typeof CombinedKeybindSchema>;

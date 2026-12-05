@@ -42,7 +42,7 @@ The repository's core responsibility is to bridge Pi's extension lifecycle and T
 1. Pi loads `src/index.ts` through `package.json#pi.extensions`.
 2. On `session_start`, the extension constructs `ConfigLoader` and calls `initializeConfig(ctx)`.
 3. `ConfigLoader` resolves global and project config paths, parses JSON files when present, validates partial layers with `PartialPiVimKeysConfigSchema`, merges them over `PiVimKeysConfigSchema.parse({})`, and indexes direct/leader app keybindings.
-4. The extension creates a Rex-mode controller that starts off each session, then installs a custom editor factory. Each `VimModalEditor` receives the active TUI, theme, keybindings manager, resolved config, theme getter, event emitter, and the shared session controller.
+4. The extension creates a Rex-mode controller that starts off each session, then installs a custom editor factory. Each `VimModalEditor` receives the active TUI, theme, keybindings manager, resolved config, theme getter, event emitter, command runner, and the shared session controller.
 5. `VimModalEditor.handleInput` forwards a pending Rex bracketed paste to the base editor without changing modes; otherwise it routes raw input to the current mode handler. Each handler first asks its mode-specific `KeySequencer` to resolve pending/completed chord state, then dispatches movement, editing, visual selection, app-command, or fallback insert behavior.
 6. Editor operations are delegated to controllers in `src/editor/`: movement updates cursor internals, text edits transact buffer/undo/register state, visual compass produces anchored ranges, and visual highlighting overlays selection styling onto Pi's rendered rows. `AltScreenController` adapts fullscreen transcript navigation and search for alt-screen mode, entered only from normal mode via a `keybinds` target of `pi.vimKeys.altScreenMode`, with no default binding.
 7. Pi renders the base editor first. The extension then strips fake-cursor styling when hardware cursor mode is active, overlays visual selection using the hidden-line count captured by the `renderTopBorder` hook, and composes the mode/pending-key label inside the `renderBottomBorder` override (calling `super` so Pi's border color and scroll indicators survive). Alt-screen mode shows `ALT-S` in the bottom border using configurable `colors.altScreen` (default `#ED7892`), while retaining the normal block cursor shape.
@@ -50,7 +50,7 @@ The repository's core responsibility is to bridge Pi's extension lifecycle and T
 
 ## Build and Configuration Flow
 
-1. Source configuration contracts are defined in `src/schemas/` with Zod and consumed at runtime by `ConfigLoader`. Action targets union `VimKeysEditorKeybindSchema`, `AppKeybindingSchema`, and `ExternalExtensionKeybindSchema` (renamed from `ExtensionKeybindSchema`, retaining the `pi.vimKeys.event:` prefix).
+1. Source configuration contracts are defined in `src/schemas/` with Zod and consumed at runtime by `ConfigLoader`. Action targets union `VimKeysEditorKeybindSchema`, `AppKeybindingSchema`, `ExternalExtensionKeybindSchema` (renamed from `ExtensionKeybindSchema`, retaining the `pi.vimKeys.event:` prefix), and `CommandKeybindSchema` (`pi.vimKeys.command:<name>` with optional arguments).
 2. `bun run buildSchema` executes `scripts/build-schema.ts`, which calls `createConfigJsonSchema()` from `scripts/build-schema-document.ts`.
 3. The generator converts `PiVimKeysConfigSchema` into Draft 7 JSON Schema and writes `assets/config.schema.json`.
 4. `package.json#files` publishes `src/`, docs, `assets/config.schema.json`, `assets/example.gif`, `README.md`, and `LICENSE`.
@@ -61,7 +61,7 @@ The repository's core responsibility is to bridge Pi's extension lifecycle and T
 - **Terminal UI**: `@earendil-works/pi-tui` supplies key parsing/matching, TUI rendering primitives, terminal cursor behavior, text measurement, and theme/keybinding services.
 - **Schema/runtime validation**: `zod` validates JSON configuration at runtime and generates the public JSON Schema artifact at build time.
 - **Filesystem configuration**: global config is resolved below the Pi agent directory; project config is resolved below `.pi/extensions/<EXTENSION_ID>/config.json` in the current working directory.
-- **App/extension events**: configured normal-mode keybindings map Vim keys to built-in editor actions (`pi.vimKeys.altScreenMode`, `pi.vimKeys.toggleRexMode`, and `pi.vimKeys.rexPaste`), Pi app commands, or namespaced external extension events (`pi.vimKeys.event:*`). Only the external events are emitted through the host event bus.
+- **App/extension events**: configured normal-mode keybindings map Vim keys to built-in editor actions (`pi.vimKeys.altScreenMode`, `pi.vimKeys.toggleRexMode`, and `pi.vimKeys.rexPaste`), Pi app actions, namespaced external extension events (`pi.vimKeys.event:*`), or extension-registered slash commands (`pi.vimKeys.command:<name>`). Only the external events are emitted through the host event bus.
 - **Rex CLI**: when Rex-mode is enabled, `pi.vimKeys.rexPaste` runs `rex do pane.paste` and shows pending state in Pi's footer until a bracketed paste arrives or the request ends. When off, the action uses Pi's native clipboard handler.
 
 ## Excluded From Codemap Scope

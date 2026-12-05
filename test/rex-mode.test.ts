@@ -65,6 +65,7 @@ function makeEditor() {
     config,
     getTheme: () => theme,
     emitEvent,
+    runCommand: () => {},
     rexMode,
   });
   const onPasteImage = mock(() => {});

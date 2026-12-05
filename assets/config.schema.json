@@ -486,6 +486,10 @@
           },
           {
             "type": "string",
+            "pattern": "^(pi\\.vimKeys\\.command:)[^\\s/][\\s\\S]*$"
+          },
+          {
+            "type": "string",
             "pattern": "^(pi\\.vimKeys\\.event:)[\\s\\S]{0,}$"
           },
           {

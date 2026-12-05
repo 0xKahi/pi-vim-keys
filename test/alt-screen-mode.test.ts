@@ -40,6 +40,7 @@ function makeEditor(options: Partial<PiVimKeysConfig> = { keybinds: { 'ctrl+w': 
     config,
     getTheme: () => theme,
     emitEvent,
+    runCommand: () => {},
   });
   editor.setText('unchanged buffer');
   editor.focused = true;

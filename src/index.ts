@@ -1,4 +1,5 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
+import { createCommandRunner } from './command-runner';
 import { ConfigLoader } from './config-loader';
 import { createRexModeController, type RexModeController } from './rex-mode/rex-mode-controller';
 import { VimModalEditor } from './vim-modal-editor';
@@ -29,10 +30,16 @@ export default function (pi: ExtensionAPI) {
     });
     sessionRexMode = rexMode;
 
+    const runCommand = createCommandRunner({
+      getCommands: () => pi.getCommands(),
+      sendUserMessage: (content, options) => pi.sendUserMessage(content, options),
+      notify: (message, type) => ctx.ui.notify(message, type),
+    });
+
     ctx.ui.setEditorComponent((tui, theme, kb) => {
       cleanupEditor();
 
-      const editor = new VimModalEditor(tui, theme, kb, { config, getTheme: () => ctx.ui.theme, emitEvent, rexMode });
+      const editor = new VimModalEditor(tui, theme, kb, { config, getTheme: () => ctx.ui.theme, emitEvent, runCommand, rexMode });
       cleanupEditor = () => editor.cleanup();
 
       return editor;

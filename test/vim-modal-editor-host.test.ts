@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import type { Theme } from '@earendil-works/pi-coding-agent';
 import { type EditorTheme, getKeybindings, KeybindingsManager, setKeybindings, type TUI, TUI_KEYBINDINGS } from '@earendil-works/pi-tui';
 import { ConfigLoader } from '../src/config-loader';
+import { PiVimKeysConfigSchema } from '../src/schemas/config.schema';
 import { VimModalEditor } from '../src/vim-modal-editor';
 
 const identity = (text: string) => text;
@@ -18,12 +19,15 @@ function makeEditor(keybindings = new KeybindingsManager(TUI_KEYBINDINGS), hardw
     requestRender: () => {},
   } as unknown as TUI;
   setKeybindings(keybindings);
+  const emitEvent = mock(() => {});
+  const runCommand = mock((_target: string) => {});
   const editor = new VimModalEditor(tui, editorTheme, keybindings as ConstructorParameters<typeof VimModalEditor>[2], {
     config,
     getTheme: () => ({ bg: (_name: string, text: string) => text }) as Theme,
-    emitEvent: () => {},
+    emitEvent,
+    runCommand,
   });
-  return { editor, writes, tui };
+  return { editor, writes, tui, emitEvent, runCommand };
 }
 
 let previousKeybindings: KeybindingsManager;
@@ -59,6 +63,47 @@ describe('normal-mode submit', () => {
 
     expect(editor.onSubmit).toHaveBeenCalledTimes(1);
     expect(editor.onSubmit).toHaveBeenCalledWith('remapped prompt');
+  });
+});
+
+describe('command keybind dispatch', () => {
+  const target = 'pi.vimKeys.command:mcp login';
+  class CommandConfig extends ConfigLoader {
+    override get defaultConfig() {
+      return PiVimKeysConfigSchema.parse({ keybinds: { 'ctrl+e': target, '<leader>m': target } });
+    }
+  }
+
+  it.each([
+    ['direct', ['\x05']],
+    ['leader', [' ', 'm']],
+  ])('runs a %s command binding in normal mode without changing the editor or emitting an event', (_binding, keys) => {
+    const { editor, emitEvent, runCommand } = makeEditor(undefined, false, new CommandConfig());
+    editor.setText('keep this draft');
+    editor.handleInput('0');
+    const cursor = editor.getCursor();
+
+    for (const key of keys) editor.handleInput(key);
+
+    expect(runCommand).toHaveBeenCalledTimes(1);
+    expect(runCommand).toHaveBeenCalledWith(target);
+    expect(emitEvent).not.toHaveBeenCalled();
+    expect(editor.getText()).toBe('keep this draft');
+    expect(editor.getCursor()).toEqual(cursor);
+    expect(editor.modeLabel).toBe(' NORMAL ');
+  });
+
+  it('does not dispatch command bindings in insert mode', () => {
+    const { editor, emitEvent, runCommand } = makeEditor(undefined, false, new CommandConfig());
+    editor.handleInput('i');
+    editor.handleInput('\x05');
+    editor.handleInput(' ');
+    editor.handleInput('m');
+
+    expect(runCommand).not.toHaveBeenCalled();
+    expect(emitEvent).not.toHaveBeenCalled();
+    expect(editor.getText()).toBe(' m');
+    expect(editor.modeLabel).toBe(' INSERT ');
   });
 });
 
