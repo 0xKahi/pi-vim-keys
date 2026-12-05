@@ -32,7 +32,7 @@ pi install npm:@0xkahi/pi-vim-keys -l
 - **Replace in place**: single-character replace with `r<char>` and a persistent REPLACE mode (`R`) that overtypes until `escape`, recorded as a single undo step.
 - **Mode-aware cursor and colors**: configurable mode label colors, plus block cursor in normal/visual/alt-screen modes, bar cursor in insert mode, and underline cursor in replace mode when terminal hardware cursor is enabled.
 - **Configurable insert-to-normal mapping**: use `escape` by default, or configure sequences like `jj` or `kj`.
-- **Normal-mode leader keybindings**: bind leader mappings to built-in editor actions, Pi app actions, or external extension commands.
+- **Normal-mode leader keybindings**: bind leader mappings to built-in editor actions, Pi app actions, extension events, or [extension-registered slash commands](docs/configuration.md#slash-command-keybinds).
 - **supports both single char and multichar sequence**: keybinds can be `<leader>e` or `<leader>oe`
 - **Surround in visual modes**: wrap a selection with brackets or quotes via `s` (e.g. `sab`, `siq`).
 
@@ -44,6 +44,7 @@ Example:
 {
   "keybinds": {
     "ctrl+w": "pi.vimKeys.altScreenMode",
+    "<leader>m": "pi.vimKeys.command:mcp",
     "<leader>oe": "app.editor.external",
     "<leader>p": "app.clipboard.pasteImage",
     "<leader>l": "app.session.resume",

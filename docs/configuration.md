@@ -101,7 +101,7 @@ Allowed keybind keys:
 
 Allowed base keys include lowercase letters, uppercase letters for leader bindings, digits, common symbols, and special keys such as `escape`, `enter`, `tab`, `space`, `backspace`, `delete`, arrow keys, and `f1` through `f12`.
 
-Keybindings are dispatched only from normal mode. `keybinds` defaults to `{}`: no actions have default bindings. Targets can be built-in vim-keys editor actions, Pi app actions, or external extension events.
+Keybindings are dispatched only from normal mode. `keybinds` defaults to `{}`: no actions have default bindings. Targets can be built-in vim-keys editor actions, Pi app actions, external extension events, or extension-registered slash commands.
 
 ### Built-in Editor Keybindings
 
@@ -159,6 +159,21 @@ Maps normal-mode keys to Pi app keybindings. This supports all Pi app keybinding
   }
 }
 ```
+
+### Slash Command Keybinds
+
+Use `pi.vimKeys.command:<name>` to run an extension-registered slash command, such as `/mcp` or a command from a user extension, from normal mode without changing the editor draft. Omit the leading `/` and put any arguments after the command name, separated by a space:
+
+```json
+{
+  "keybinds": {
+    "<leader>m": "pi.vimKeys.command:mcp",
+    "<leader>l": "pi.vimKeys.command:mcp login"
+  }
+}
+```
+
+Command names must not be empty. The extension checks whether the command is registered each time you press the keybind, not when it loads the config. If no extension command matches, it shows an error notification naming the command, with no fallback, no extension event, and no model turn. Built-in TUI commands (such as `/tree`), prompt templates, and skills are not supported.
 
 ### Extension Keybindings
 

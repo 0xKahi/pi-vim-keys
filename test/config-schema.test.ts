@@ -73,6 +73,22 @@ describe('alt-screen mode config', () => {
   });
 });
 
+describe('command keybind config', () => {
+  it.each([
+    ['pi.vimKeys.command:mcp', true],
+    ['pi.vimKeys.command:mcp login', true],
+    ['pi.vimKeys.command:', false],
+    ['pi.vimKeys.command:   ', false],
+    ['pi.vimKeys.command:/mcp', false],
+    ['pi.vimKeys.unknown', false],
+  ])('validates %s', (binding, success) => {
+    const config = { keybinds: { '<leader>m': binding } };
+    for (const schema of [PiVimKeysConfigSchema, PartialPiVimKeysConfigSchema, validator]) {
+      expect(schema.safeParse(config).success).toBe(success);
+    }
+  });
+});
+
 describe('rex-mode config', () => {
   it('defaults the status option to false without adding a default to partial layers', () => {
     expect(PiVimKeysConfigSchema.parse({}).rexMode).toEqual({ alwaysShowStatus: false });

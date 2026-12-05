@@ -8,7 +8,7 @@ import { KeySequencer } from './key-sequencer';
 import { MultiCharKeySequence } from './key-sequencer/strategies/multi-char-sequence';
 import { TimeBasedKeySequence } from './key-sequencer/strategies/time-based-sequence';
 import type { RexModeController } from './rex-mode/rex-mode-controller';
-import { AppKeybindingSchema, VimKeysEditorKeybindSchema } from './schemas/keybind.schema';
+import { AppKeybindingSchema, CommandKeybindSchema, VimKeysEditorKeybindSchema } from './schemas/keybind.schema';
 import type { VimMode } from './types';
 import { logKeyInput } from './utils/debug-input.util';
 import { formatModeLabel } from './utils/vim-mode.util';
@@ -19,6 +19,7 @@ type VimModalEditorOpts = {
   config: ConfigLoader;
   getTheme: () => Theme;
   emitEvent: (channel: string, data: unknown) => void;
+  runCommand: (target: string) => void;
   rexMode?: RexModeController;
 };
 
@@ -26,6 +27,7 @@ export class VimModalEditor extends CustomEditor {
   readonly config: ConfigLoader;
   private readonly engine: VimEngine;
   private readonly emitEvent: (channel: string, data: unknown) => void;
+  private readonly runCommand: (target: string) => void;
   private readonly altScreen: AltScreenController;
   private altScreenSequence = this.createAltScreenSequence();
   private readonly rexMode?: RexModeController;
@@ -39,6 +41,7 @@ export class VimModalEditor extends CustomEditor {
     this.kb = keybindings;
     this.config = opts.config;
     this.emitEvent = opts.emitEvent;
+    this.runCommand = opts.runCommand;
     this.rexMode = opts.rexMode;
     this.altScreen = new AltScreenController(tui);
     this.engine = new VimEngine({
@@ -185,6 +188,12 @@ export class VimModalEditor extends CustomEditor {
         if (this.rexMode?.isEnabled()) this.rexMode.requestPaste();
         else this.onPasteImage?.();
       }
+      return true;
+    }
+
+    const commandBinding = CommandKeybindSchema.safeParse(bind);
+    if (commandBinding.success) {
+      this.runCommand(commandBinding.data);
       return true;
     }
 

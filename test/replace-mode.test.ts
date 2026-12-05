@@ -26,6 +26,7 @@ function makeEditor(text = 'one\ntwo\nthree') {
     config: new ConfigLoader(),
     getTheme: () => theme,
     emitEvent: () => {},
+    runCommand: () => {},
   });
   editor.setText(text);
   editor.focused = true;
