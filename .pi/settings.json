@@ -1,3 +1,4 @@
 {
-  "packages": ["../", { "source": "npm:@0xkahi/pi-vim-keys", "extensions": [], "skills": [] }]
+  "packages": ["../", { "source": "npm:@0xkahi/pi-vim-keys", "extensions": [], "skills": [] }],
+  "skills": ["~/.jojo/skills/changeset-packages/"]
 }
