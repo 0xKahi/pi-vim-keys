@@ -113,6 +113,20 @@ it('exposes the pending normal-mode key in the mode label', () => {
   expect(crayon.stripAnsi(editor.render(40).at(-1) ?? '')).toContain(editor.modeLabel);
 });
 
+it('clears a pending delete chord on submit without clearing the retained buffer', () => {
+  const onSubmit = mock((_text: string) => {});
+  const { editor } = makeEditor({ initialText: 'one\ntwo', cursor: 'start', onSubmit });
+  editor.handleInput('d');
+  expect(editor.getPendingKey()).not.toBeNull();
+  expect(editor.handleInput('\r')).toBe(true);
+  expect(onSubmit).toHaveBeenCalledTimes(1);
+  expect(onSubmit).toHaveBeenCalledWith('one\ntwo');
+  expect(editor.getPendingKey()).toBeNull();
+  editor.handleInput('d');
+  expect(editor.getText()).toBe('one\ntwo');
+  expect(editor.getPendingKey()).not.toBeNull();
+});
+
 it('runs one- and two-character leader chords and a direct modifier chord in normal mode', () => {
   const single = mock(() => {});
   const double = mock(() => {});
@@ -399,6 +413,10 @@ it('hands off the hardware cursor shape on blur and disposal', () => {
   editor.focused = true;
   editor.dispose();
   expect(writes).toEqual(['\x1b[6 q', '\x1b[0 q', '\x1b[6 q', '\x1b[0 q']);
+  writes.length = 0;
+  editor.focused = false;
+  editor.focused = true;
+  expect(writes).toEqual([]);
 });
 
 it('does not dispatch configured app, editor, or external actions or use Space as a leader', () => {

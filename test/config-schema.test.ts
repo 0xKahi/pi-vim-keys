@@ -2,7 +2,7 @@ import { describe, expect, it } from 'bun:test';
 import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { createConfigJsonSchema } from '../scripts/build-schema-document';
-import { PartialPiVimKeysConfigSchema, PiVimKeysConfigSchema } from '../src/schemas/config.schema';
+import { DEFAULT_MODE_COLORS, PartialPiVimKeysConfigSchema, PiVimKeysConfigSchema } from '../src/schemas/config.schema';
 
 type JsonObject = Record<string, unknown>;
 
@@ -29,6 +29,20 @@ function replaceSchema(): JsonObject {
 // keeps defaulted fields optional while `io: 'output'` would mark every field that
 // has a default as required, rejecting legitimate partial configs.
 const validator = z.fromJSONSchema(generatedSchema as Parameters<typeof z.fromJSONSchema>[0]);
+
+describe('mode color defaults', () => {
+  it('keeps partial config colors sparse', () => {
+    expect(PartialPiVimKeysConfigSchema.parse({})).toEqual({});
+    expect(PartialPiVimKeysConfigSchema.parse({ colors: {} })).toEqual({ colors: {} });
+    expect(PartialPiVimKeysConfigSchema.parse({ colors: { normal: '#445566' } })).toEqual({ colors: { normal: '#445566' } });
+  });
+
+  it('fills full config colors from the shared defaults', () => {
+    expect(PiVimKeysConfigSchema.parse({}).colors).toEqual(DEFAULT_MODE_COLORS);
+    expect(PiVimKeysConfigSchema.parse({ colors: {} }).colors).toEqual(DEFAULT_MODE_COLORS);
+    expect(PiVimKeysConfigSchema.parse({ colors: { normal: '#445566' } }).colors).toEqual({ ...DEFAULT_MODE_COLORS, normal: '#445566' });
+  });
+});
 
 describe('alt-screen mode config', () => {
   it('defaults the alt-screen color in runtime and generated schemas', () => {

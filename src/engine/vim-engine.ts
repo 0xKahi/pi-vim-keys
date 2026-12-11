@@ -1,4 +1,4 @@
-import { getKeybindings, matchesKey, parseKey, truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
+import { getKeybindings, parseKey, truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
 import { EditorCompassController } from '../editor/editor-compass-controller';
 import { HardwareCursorController } from '../editor/hardware-cursor-controller';
 import { MovementController } from '../editor/movement-controller';
@@ -23,6 +23,7 @@ type ReplaceSession = {
 };
 
 type CharSearchLeaderKey = 'f' | 'F';
+type ParsedKey = ReturnType<typeof parseKey>;
 
 function isNormalSequenceLeader(leader: PendingKey['leader']): leader is NormalSequenceLeader {
   return leader === 'g' || leader === 'd' || leader === 'y' || leader === 'f' || leader === 'F' || leader === 'r';
@@ -41,6 +42,7 @@ export class VimEngine {
   private readonly compass: EditorCompassController;
   private readonly visualHighlight: VisualHighlightRenderer;
   readonly hardwareCursor: HardwareCursorController;
+  private focusHandoffInstalled = false;
   private replaceSession: ReplaceSession | null = null;
   private lastCharSearch: { leader: CharSearchLeaderKey; char: string } | null = null;
 
@@ -81,7 +83,7 @@ export class VimEngine {
     if (isVisualMode(mode)) this.compass.anchor(mode === 'visualLine' ? 'line' : 'cursor');
 
     if (previous === 'altScreen' || mode === 'altScreen') {
-      this.resetNormalModeSequences();
+      this.resetPendingSequences();
     }
 
     if (previous === 'replace') {
@@ -105,17 +107,18 @@ export class VimEngine {
    * the insert remap, leave visual/replace mode, or cancel a normal chord.
    */
   handleInput(data: string): boolean {
+    const parsed = parseKey(data);
     switch (this.mode) {
       case 'insert':
-        return this.handleInsertMode(data);
+        return this.handleInsertMode(data, parsed);
       case 'normal':
-        return this.handleNormalMode(data);
+        return this.handleNormalMode(data, parsed);
       case 'visual':
-        return this.handleVisualMode(data, this.keySequences.visual);
+        return this.handleVisualMode(data, parsed, this.keySequences.visual);
       case 'visualLine':
-        return this.handleVisualMode(data, this.keySequences.visualLine);
+        return this.handleVisualMode(data, parsed, this.keySequences.visualLine);
       case 'replace':
-        return this.handleReplaceMode(data);
+        return this.handleReplaceMode(parsed);
       case 'altScreen':
         return false;
     }
@@ -126,6 +129,7 @@ export class VimEngine {
   }
 
   installFocusHandoff(): void {
+    if (this.focusHandoffInstalled) return;
     // Editor initializes an own class field, which would shadow a prototype accessor.
     let focused = this.host.editor.focused;
     Object.defineProperty(this.host.editor, 'focused', {
@@ -143,6 +147,19 @@ export class VimEngine {
         }
       },
     });
+    this.focusHandoffInstalled = true;
+  }
+
+  uninstallFocusHandoff(): void {
+    if (!this.focusHandoffInstalled) return;
+    const focused = this.host.editor.focused;
+    Object.defineProperty(this.host.editor, 'focused', {
+      configurable: true,
+      enumerable: true,
+      writable: true,
+      value: focused,
+    });
+    this.focusHandoffInstalled = false;
   }
 
   getVisualSelectionRange(): ReturnType<EditorCompassController['getAnchoredRange']> {
@@ -176,11 +193,11 @@ export class VimEngine {
     return `${truncateToWidth(borderLine, borderWidth, '', true)}${label}`;
   }
 
-  private handleInsertMode(data: string): boolean {
+  private handleInsertMode(data: string, parsed: ParsedKey): boolean {
     const { leader, sequences } = this.host.config.toNormalModeSequence;
-    if (matchesKey(data, 'escape') && (leader !== 'escape' || sequences.length > 0)) return false;
-    if (this.isSingleLineVerticalArrow(parseKey(data))) return false;
-    const { result } = this.keySequences.insert.match(data);
+    if (parsed === 'escape' && (leader !== 'escape' || sequences.length > 0)) return false;
+    if (this.isSingleLineVerticalArrow(parsed)) return false;
+    const { result } = this.keySequences.insert.match(data, parsed);
 
     if (result === 'completed') {
       if (sequences.length > 0) {
@@ -210,9 +227,7 @@ export class VimEngine {
     return true;
   }
 
-  private handleReplaceMode(data: string): boolean {
-    const parsed = parseKey(data);
-
+  private handleReplaceMode(parsed: ParsedKey): boolean {
     if (parsed === 'escape') {
       // move back to mimic vim cursor, unless we are at start of line
       if (this.host.editor.getCursor().col > 0) {
@@ -234,19 +249,18 @@ export class VimEngine {
     return true;
   }
 
-  private handleNormalMode(data: string): boolean {
-    const parsed = parseKey(data);
+  private handleNormalMode(data: string, parsed: ParsedKey): boolean {
     const sequence = this.keySequences.normal;
     const wasPending = sequence.pendingKey !== null;
-    if (matchesKey(data, 'escape')) {
+    if (parsed === 'escape') {
       if (!wasPending) return false;
-      this.resetNormalModeSequences();
+      sequence.reset();
       this.host.requestRender();
       return true;
     }
     if (this.isSingleLineVerticalArrow(parsed)) return false;
 
-    const { result, matched } = sequence.match(data);
+    const { result, matched } = sequence.match(data, parsed);
 
     if (result === 'pending') {
       this.host.requestRender();
@@ -269,13 +283,7 @@ export class VimEngine {
         return true;
       }
 
-      if ((matched.leader === 'f' || matched.leader === 'F') && matched.seqKey) {
-        return this.handleCharSearch({ leader: matched.leader, char: matched.seqKey, save: true });
-      }
-
-      if (matched.leader === 'g' && matched.seqKey) {
-        if (this.handlePendingG(matched.seqKey)) return true;
-      }
+      if (this.handleSharedSequence(matched)) return true;
 
       if (matched.leader === 'd' && matched.seqKey === 'd') {
         this.textEdit.deleteLine();
@@ -312,9 +320,10 @@ export class VimEngine {
     return result === 'completed' || cancelled;
   }
 
-  private handleVisualMode(data: string, sequence: KeySequencer): boolean {
+  private handleVisualMode(data: string, parsed: ParsedKey, sequence: KeySequencer): boolean {
     const wasPending = sequence.pendingKey !== null;
-    const { result, matched } = sequence.match(data);
+    if (parsed === 'escape') sequence.reset();
+    const { result, matched } = sequence.match(data, parsed);
 
     if (result === 'pending') {
       this.host.requestRender();
@@ -324,20 +333,14 @@ export class VimEngine {
     if (result === 'completed' || (wasPending && sequence.pendingKey === null)) this.host.requestRender();
 
     if (result === 'completed' && matched) {
-      if ((matched.leader === 'f' || matched.leader === 'F') && matched.seqKey) {
-        return this.handleCharSearch({ leader: matched.leader, char: matched.seqKey, save: true });
-      }
-
-      if (matched.leader === 'g' && matched.seqKey) {
-        if (this.handlePendingG(matched.seqKey)) return true;
-      }
+      if (this.handleSharedSequence(matched)) return true;
 
       if (matched.leader === 's' && matched.seqKey) {
         if (this.handleVisualPendingS(matched.seqKey)) return true;
       }
     }
 
-    if (this.handleEscapeVisualCommand(data)) return true;
+    if (this.handleEscapeVisualCommand(data, parsed)) return true;
     if (this.handleRepeatCharSearch(data)) return true;
     if (this.handleMovementCommand(data)) return true;
     return this.handleVisualEditCommands(data) || result === 'completed';
@@ -472,8 +475,8 @@ export class VimEngine {
     return false;
   }
 
-  private handleEscapeVisualCommand(data: string): boolean {
-    if (matchesKey(data, 'escape')) return this.setMode('normal');
+  private handleEscapeVisualCommand(data: string, parsed: ParsedKey): boolean {
+    if (parsed === 'escape') return this.setMode('normal');
 
     if (this.mode === 'visual') {
       if (data === 'v') return this.setMode('normal');
@@ -486,6 +489,14 @@ export class VimEngine {
     }
 
     return false;
+  }
+
+  private handleSharedSequence(matched: PendingKey): boolean {
+    if (!matched.seqKey) return false;
+    if (matched.leader === 'f' || matched.leader === 'F') {
+      return this.handleCharSearch({ leader: matched.leader, char: matched.seqKey, save: true });
+    }
+    return matched.leader === 'g' && this.handlePendingG(matched.seqKey);
   }
 
   private handlePendingG(data: string): boolean {
@@ -519,9 +530,8 @@ export class VimEngine {
     return this.host.lineMode === 'single' && (key === 'up' || key === 'down');
   }
 
-  private resetNormalModeSequences(): void {
-    this.keySequences.normal = new KeySequencer();
-    this.registerNormalModeSequences();
+  resetPendingSequences(): void {
+    for (const sequence of Object.values(this.keySequences)) sequence.reset();
   }
 
   private registerNormalModeSequences(): void {

@@ -13,7 +13,7 @@ export class TimeBasedKeySequence implements KeySequenceStrategy {
 
   private savedSeq = '';
   private timeout: number;
-  private timestamp = 0;
+  private timestamp = Number.NEGATIVE_INFINITY;
 
   constructor({ leader, sequences, timeout }: TimeBasedSequenceOpts) {
     this.leader = leader;
@@ -37,7 +37,7 @@ export class TimeBasedKeySequence implements KeySequenceStrategy {
 
       if (this.sequences.has(this.savedSeq)) {
         const seqKey = this.savedSeq;
-        this.invalidate();
+        this.reset();
         return { result: 'completed', matched: { leader: this.leader, seqKey } };
       }
 
@@ -47,12 +47,12 @@ export class TimeBasedKeySequence implements KeySequenceStrategy {
         return { result: 'pending', matched: { leader: this.leader, seqKey: this.savedSeq } };
       }
 
-      this.invalidate();
+      this.reset();
       return { result: 'none' };
     }
 
     if (this.leader === key) {
-      this.invalidate(); // invalidate first to clear any timedout `saveSeq`
+      this.reset(); // invalidate first to clear any timedout `saveSeq`
       this.save();
       return {
         result: 'pending',
@@ -88,8 +88,8 @@ export class TimeBasedKeySequence implements KeySequenceStrategy {
     this.timestamp = Date.now();
   }
 
-  private invalidate(): void {
-    this.timestamp = 0;
+  reset(): void {
+    this.timestamp = Number.NEGATIVE_INFINITY;
     this.savedSeq = '';
   }
 }

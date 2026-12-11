@@ -7,18 +7,33 @@ import { type RexStatusState, type RexStatusTheme, RexUtil } from '../src/rex-mo
 
 const rexBinary = '/rex/bin/rex';
 const env = { REX_BLOCK: 'block:123' };
-type RexExecFile = NonNullable<Parameters<typeof RexUtil.resolveBlockOwner>[2]>;
+type RexExecFile = NonNullable<Parameters<typeof RexUtil.resolveBlockOwner>[3]>;
 
 function fakeExec(stdout: string, stderr = '', error: ExecFileException | null = null) {
   return mock<RexExecFile>((_file, _args, _options, callback) => callback(error, stdout, stderr));
 }
 
 describe('RexUtil.resolveBlockOwner', () => {
+  test('passes the abort signal to inspect and handles cancellation', async () => {
+    const controller = new AbortController();
+    const exec = mock<RexExecFile>((_file, _args, options, callback) => {
+      options.signal?.addEventListener('abort', () => callback(Object.assign(new Error('Aborted'), { code: 'ABORT_ERR' }), '', ''), { once: true });
+    });
+    const result = RexUtil.resolveBlockOwner(rexBinary, env, controller.signal, exec);
+    expect(exec.mock.calls[0]?.[2]).toEqual({ env, shell: false, signal: controller.signal, timeout: 5_000 });
+    controller.abort();
+    expect(await result).toBeUndefined();
+  });
+
   test('looks up the owner with a shell-free inspect and a five-second timeout', async () => {
     const exec = fakeExec('{"block":{"owner":"client:123"}}');
 
-    expect(await RexUtil.resolveBlockOwner(rexBinary, env, exec)).toBe('client:123');
-    expect(exec.mock.calls[0]?.slice(0, 3)).toEqual([rexBinary, ['block', 'inspect', 'block:123', '--json'], { env, shell: false, timeout: 5_000 }]);
+    expect(await RexUtil.resolveBlockOwner(rexBinary, env, undefined, exec)).toBe('client:123');
+    expect(exec.mock.calls[0]?.slice(0, 3)).toEqual([
+      rexBinary,
+      ['block', 'inspect', 'block:123', '--json'],
+      { env, shell: false, signal: undefined, timeout: 5_000 },
+    ]);
   });
 
   test.each([
@@ -27,39 +42,54 @@ describe('RexUtil.resolveBlockOwner', () => {
     '{"block":{"owner":42}}',
     'not json',
   ])('returns undefined with unusable output: %s', async stdout => {
-    expect(await RexUtil.resolveBlockOwner(rexBinary, env, fakeExec(stdout))).toBeUndefined();
+    expect(await RexUtil.resolveBlockOwner(rexBinary, env, undefined, fakeExec(stdout))).toBeUndefined();
   });
 
   test('ignores otherwise valid output on a nonzero exit', async () => {
     const exec = fakeExec('{"block":{"owner":"client:123"}}', '', { name: 'Error', message: 'failed', code: 1 });
-    expect(await RexUtil.resolveBlockOwner(rexBinary, env, exec)).toBeUndefined();
+    expect(await RexUtil.resolveBlockOwner(rexBinary, env, undefined, exec)).toBeUndefined();
   });
 
   test('returns undefined if exec throws', async () => {
     const exec: RexExecFile = () => {
       throw new Error('spawn failed');
     };
-    expect(await RexUtil.resolveBlockOwner(rexBinary, env, exec)).toBeUndefined();
+    expect(await RexUtil.resolveBlockOwner(rexBinary, env, undefined, exec)).toBeUndefined();
   });
 
   test('skips inspect without a block ID', async () => {
     const exec = fakeExec('');
-    expect(await RexUtil.resolveBlockOwner(rexBinary, {}, exec)).toBeUndefined();
+    expect(await RexUtil.resolveBlockOwner(rexBinary, {}, undefined, exec)).toBeUndefined();
     expect(exec).not.toHaveBeenCalled();
   });
 });
 
 describe('RexUtil.runPaste', () => {
+  test('passes the abort signal and timeout to paste and handles cancellation', async () => {
+    const controller = new AbortController();
+    const exec = mock<RexExecFile>((_file, _args, options, callback) => {
+      options.signal?.addEventListener('abort', () => callback(Object.assign(new Error('Aborted'), { code: 'ABORT_ERR' }), '', ''), { once: true });
+    });
+    const result = RexUtil.runPaste(rexBinary, env, undefined, controller.signal, exec);
+    expect(exec.mock.calls[0]?.[2]).toEqual({ env, shell: false, signal: controller.signal, timeout: 30_000 });
+    controller.abort();
+    expect(await result).toEqual({ exitCode: null, stderr: '' });
+  });
+
   test('adds the optional client without a shell', async () => {
     const exec = fakeExec('');
-    expect(await RexUtil.runPaste(rexBinary, env, 'client:123', exec)).toEqual({ exitCode: 0, stderr: '' });
-    expect(exec.mock.calls[0]?.slice(0, 3)).toEqual([rexBinary, ['do', '-C', 'client:123', 'pane.paste'], { env, shell: false }]);
+    expect(await RexUtil.runPaste(rexBinary, env, 'client:123', undefined, exec)).toEqual({ exitCode: 0, stderr: '' });
+    expect(exec.mock.calls[0]?.slice(0, 3)).toEqual([
+      rexBinary,
+      ['do', '-C', 'client:123', 'pane.paste'],
+      { env, shell: false, signal: undefined, timeout: 30_000 },
+    ]);
   });
 
   test('omits the client flag and strips repeated leading Rex error prefixes', async () => {
     const exec = fakeExec('', '  Error: Error: client target default is ambiguous\n', { name: 'Error', message: 'failed', code: 1 });
-    expect(await RexUtil.runPaste(rexBinary, env, undefined, exec)).toEqual({ exitCode: 1, stderr: 'client target default is ambiguous' });
-    expect(exec.mock.calls[0]?.slice(0, 3)).toEqual([rexBinary, ['do', 'pane.paste'], { env, shell: false }]);
+    expect(await RexUtil.runPaste(rexBinary, env, undefined, undefined, exec)).toEqual({ exitCode: 1, stderr: 'client target default is ambiguous' });
+    expect(exec.mock.calls[0]?.slice(0, 3)).toEqual([rexBinary, ['do', 'pane.paste'], { env, shell: false, signal: undefined, timeout: 30_000 }]);
   });
 });
 

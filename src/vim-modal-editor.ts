@@ -8,12 +8,8 @@ import { KeySequencer } from './key-sequencer';
 import { MultiCharKeySequence } from './key-sequencer/strategies/multi-char-sequence';
 import { TimeBasedKeySequence } from './key-sequencer/strategies/time-based-sequence';
 import type { RexModeController } from './rex-mode/rex-mode-controller';
-import { AppKeybindingSchema, CommandKeybindSchema, VimKeysEditorKeybindSchema } from './schemas/keybind.schema';
 import type { VimMode } from './types';
-import { logKeyInput } from './utils/debug-input.util';
 import { formatModeLabel } from './utils/vim-mode.util';
-
-const DEBUG_INPUT = false;
 
 type VimModalEditorOpts = {
   config: ConfigLoader;
@@ -80,6 +76,7 @@ export class VimModalEditor extends CustomEditor {
   }
 
   cleanup(): void {
+    this.engine.uninstallFocusHandoff();
     this.engine.hardwareCursor.restore();
   }
 
@@ -103,8 +100,6 @@ export class VimModalEditor extends CustomEditor {
   }
 
   override handleInput(data: string): void {
-    if (DEBUG_INPUT) logKeyInput(data, `cursor=${JSON.stringify(this.getCursor())}`);
-
     if (this.engine.getMode() === 'normal' && this.rexMode?.isPending()) {
       if (data.startsWith('\x1b[200~')) {
         this.rexMode.completePaste();
@@ -180,32 +175,30 @@ export class VimModalEditor extends CustomEditor {
     const bind = this.config.getActionKeybindingForKey({ key: data, leaderKey });
     if (!bind) return false;
 
-    const editorBinding = VimKeysEditorKeybindSchema.safeParse(bind);
-    if (editorBinding.success) {
-      if (editorBinding.data === 'pi.vimKeys.altScreenMode') this.enterAltScreen();
-      else if (editorBinding.data === 'pi.vimKeys.toggleRexMode') this.rexMode?.toggle();
-      else if (editorBinding.data === 'pi.vimKeys.rexPaste') {
+    if (bind.kind === 'editor') {
+      if (bind.target === 'pi.vimKeys.altScreenMode') this.enterAltScreen();
+      else if (bind.target === 'pi.vimKeys.toggleRexMode') this.rexMode?.toggle();
+      else if (bind.target === 'pi.vimKeys.rexPaste') {
         if (this.rexMode?.isEnabled()) this.rexMode.requestPaste();
         else this.onPasteImage?.();
       }
       return true;
     }
 
-    const commandBinding = CommandKeybindSchema.safeParse(bind);
-    if (commandBinding.success) {
-      this.runCommand(commandBinding.data);
+    if (bind.kind === 'command') {
+      this.runCommand(bind.target);
       return true;
     }
 
-    const { success, data: parsed } = AppKeybindingSchema.safeParse(bind);
-    if (success && data) {
+    if (bind.kind === 'app') {
+      const parsed = bind.target;
       if (parsed === 'app.interrupt') this.onEscape?.();
       else if (parsed === 'app.exit') this.onCtrlD?.();
       else if (parsed === 'app.clipboard.pasteImage') this.onPasteImage?.();
       else this.actionHandlers.get(parsed)?.();
       return true;
     }
-    this.emitEvent(bind, '');
+    this.emitEvent(bind.target, '');
     return true;
   }
 

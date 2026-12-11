@@ -88,6 +88,14 @@ it('normalizes programmatic values without notifying and clamps the existing car
   expect(onChange).toHaveBeenLastCalledWith('n r s');
 });
 
+it('discards an incomplete paste when setting a fresh value', () => {
+  const { input } = makeInput({ initialMode: 'insert', initialText: 'old' });
+  expect(input.handleInput('\x1b[200~unfinished')).toBe(true);
+  input.setValue('fresh');
+  expect(input.handleInput('!')).toBe(true);
+  expect(input.getValue()).toBe('fre!sh');
+});
+
 it('flattens line breaks within a bracketed paste', () => {
   const { input } = makeInput({ initialMode: 'insert' });
   expect(input.handleInput('\x1b[200~a\nb\x1b[201~')).toBe(true);
@@ -296,6 +304,21 @@ it('shows a mode letter prefix that follows the Vim mode, colored with the mode 
     expect(row.startsWith(`\x1b[38;2;${r};${g};${b}m${prefix[0]}\x1b[39m `)).toBe(true);
     expect(visibleWidth(row)).toBe(20);
   }
+});
+
+it('caches rendered prefixes separately for each mode', () => {
+  const getModeColors = mock(config.getModeColors);
+  const { input } = makeInput({ modePrefix: true }, false, { ...config, getModeColors });
+  input.render(20);
+  input.render(20);
+  expect(getModeColors).toHaveBeenCalledTimes(1);
+  input.setMode('insert');
+  input.render(20);
+  input.render(20);
+  expect(getModeColors).toHaveBeenCalledTimes(2);
+  input.setMode('normal');
+  input.render(20);
+  expect(getModeColors).toHaveBeenCalledTimes(2);
 });
 
 it('accepts custom prefix letters and falls back to defaults for omitted modes', () => {

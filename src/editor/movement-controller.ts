@@ -1,4 +1,5 @@
 import type { Editor } from '@earendil-works/pi-tui';
+import { clamp, firstGrapheme, lastGraphemeStart, resetCursorMemory } from './editor-helpers';
 import { type EditorHostServices, getEditorInternals } from './types';
 
 export type BasicDirection = 'left' | 'right' | 'up' | 'down';
@@ -14,12 +15,6 @@ export type JumpWordOptions = {
 type Position = {
   line: number;
   col: number;
-};
-
-type WordRange = {
-  line: number;
-  start: number;
-  end: number; // exclusive
 };
 
 /**
@@ -61,10 +56,7 @@ export class MovementController {
 
   jumpWord(direction: JumpDirection, opts: JumpWordOptions): boolean {
     const before = this.getCursor();
-    const words = this.getWordRanges(opts.includePunctuation);
-    if (words.length === 0) return false;
-
-    const target = opts.pos === 'start' ? this.findWordStart(words, before, direction) : this.findWordEnd(words, before, direction);
+    const target = this.findWordTarget(before, direction, opts);
 
     if (!target) return false;
     this.setCursor(target);
@@ -73,14 +65,13 @@ export class MovementController {
 
   leap(to: JumpPos, type: LeapType): boolean {
     const before = this.getCursor();
-    const lines = this.getLines();
-
     if (type === 'line') {
-      const currentLine = lines[before.line] ?? '';
+      const currentLine = getEditorInternals(this.editor).state?.lines[before.line] ?? '';
       this.setCursor({ line: before.line, col: to === 'start' ? 0 : currentLine.length });
       return this.finishIfMoved(before);
     }
 
+    const lines = this.getLines();
     const targetLine = to === 'start' ? 0 : lines.length - 1;
     this.setCursor({ line: targetLine, col: before.col });
     return this.finishIfMoved(before);
@@ -89,8 +80,8 @@ export class MovementController {
   findChar(direction: JumpDirection, char: string): boolean {
     if (char.length === 0) return false;
 
-    const needle = [...char][0];
-    if (needle === undefined) return false;
+    const needle = firstGrapheme(this.editor, char);
+    if (!needle) return false;
 
     const before = this.getCursor();
     const lines = this.getLines();
@@ -101,6 +92,7 @@ export class MovementController {
     for (let line = before.line; line !== end; line += step) {
       const text = lines[line] ?? '';
       const searchFrom = line === before.line ? (isForward ? before.col + 1 : before.col - 1) : undefined;
+      if (!isForward && searchFrom !== undefined && searchFrom < 0) continue;
       const col = isForward ? text.indexOf(needle, searchFrom) : text.lastIndexOf(needle, searchFrom);
 
       if (col !== -1) {
@@ -124,58 +116,46 @@ export class MovementController {
     this.setCursor({ line: cursor.line + deltaLine, col: cursor.col + deltaCol });
   }
 
-  private findWordStart(words: WordRange[], cursor: Position, direction: JumpDirection): Position | undefined {
-    if (direction === 'forward') {
-      const word = words.find(range => this.compare({ line: range.line, col: range.start }, cursor) > 0);
-      return word ? { line: word.line, col: word.start } : undefined;
-    }
+  private findWordTarget(cursor: Position, direction: JumpDirection, opts: JumpWordOptions): Position | undefined {
+    const lines = this.getLines();
+    const step = direction === 'forward' ? 1 : -1;
+    const matcher = opts.includePunctuation ? /\S+/g : /[\p{L}\p{N}_]+/gu;
 
-    for (let i = words.length - 1; i >= 0; i--) {
-      const word = words[i];
-      if (!word) continue;
-      if (this.compare({ line: word.line, col: word.start }, cursor) < 0 && this.compare(cursor, { line: word.line, col: word.end }) <= 0) {
-        return { line: word.line, col: word.start };
+    for (let line = cursor.line; line >= 0 && line < lines.length; line += step) {
+      const text = lines[line] ?? '';
+      let previousMatch: { start: number; text: string; col?: number } | undefined;
+      for (const match of text.matchAll(matcher)) {
+        const start = match.index;
+        if (direction === 'backward') {
+          if (line === cursor.line) {
+            if (start >= cursor.col) break;
+            if (opts.pos === 'end' && start + match[0].length > cursor.col) {
+              const col = start + lastGraphemeStart(this.editor, match[0]);
+              if (col >= cursor.col) break;
+              previousMatch = { start, text: match[0], col };
+              continue;
+            }
+          }
+          previousMatch = { start, text: match[0] };
+          continue;
+        }
+        if (opts.pos === 'start') {
+          if (line > cursor.line || start > cursor.col) return { line, col: start };
+          continue;
+        }
+        if (line === cursor.line && start + match[0].length <= cursor.col) continue;
+        const col = start + lastGraphemeStart(this.editor, match[0]);
+        if (line > cursor.line || col > cursor.col) return { line, col };
       }
-      if (this.compare({ line: word.line, col: word.end }, cursor) < 0) {
-        return { line: word.line, col: word.start };
+      if (previousMatch) {
+        const col =
+          previousMatch.col ??
+          (opts.pos === 'start' ? previousMatch.start : previousMatch.start + lastGraphemeStart(this.editor, previousMatch.text));
+        return { line, col };
       }
     }
 
     return undefined;
-  }
-
-  private findWordEnd(words: WordRange[], cursor: Position, direction: JumpDirection): Position | undefined {
-    if (direction === 'forward') {
-      for (const word of words) {
-        const endPos = { line: word.line, col: Math.max(word.start, word.end - 1) };
-        if (this.compare(endPos, cursor) > 0) return endPos;
-      }
-      return undefined;
-    }
-
-    for (let i = words.length - 1; i >= 0; i--) {
-      const word = words[i];
-      if (!word) continue;
-      const endPos = { line: word.line, col: Math.max(word.start, word.end - 1) };
-      if (this.compare(endPos, cursor) < 0) return endPos;
-    }
-
-    return undefined;
-  }
-
-  private getWordRanges(includePunctuation: boolean): WordRange[] {
-    const ranges: WordRange[] = [];
-    const matcher = includePunctuation ? /\S+/g : /[\p{L}\p{N}_]+/gu;
-
-    this.getLines().forEach((lineText, line) => {
-      matcher.lastIndex = 0;
-      for (const match of lineText.matchAll(matcher)) {
-        const start = match.index ?? 0;
-        ranges.push({ line, start, end: start + match[0].length });
-      }
-    });
-
-    return ranges;
   }
 
   private getCursor(): Position {
@@ -192,13 +172,11 @@ export class MovementController {
     if (!state) return;
 
     const maxLine = Math.max(0, state.lines.length - 1);
-    const line = this.clamp(Math.floor(position.line), 0, maxLine);
+    const line = clamp(Math.floor(position.line), 0, maxLine);
     const lineText = state.lines[line] ?? '';
-    const col = this.clamp(Math.floor(position.col), 0, lineText.length);
+    const col = clamp(Math.floor(position.col), 0, lineText.length);
 
-    internal.lastAction = null;
-    internal.preferredVisualCol = null;
-    internal.snappedFromCursorCol = null;
+    resetCursorMemory(internal);
     state.cursorLine = line;
     state.cursorCol = col;
   }
@@ -212,14 +190,5 @@ export class MovementController {
 
   private requestRender(): void {
     this.host.requestRender();
-  }
-
-  private compare(a: Position, b: Position): number {
-    if (a.line !== b.line) return a.line - b.line;
-    return a.col - b.col;
-  }
-
-  private clamp(value: number, min: number, max: number): number {
-    return Math.max(min, Math.min(max, value));
   }
 }

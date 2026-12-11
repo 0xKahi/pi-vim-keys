@@ -15,8 +15,6 @@ export type EditorState = {
 export type UndoStackLike = {
   push: (state: EditorState | { state: EditorState; pastes?: Map<number, string>; pasteCounter?: number }) => void;
   pop: () => unknown;
-  clear?: () => void;
-  length?: number;
 };
 
 /**

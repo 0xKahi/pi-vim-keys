@@ -24,7 +24,7 @@ export class SchemaBasedKeySequence implements KeySequenceStrategy {
 
   match(key: string): KeySeqMatchRes {
     if (this.pendingSequence) {
-      this.invalidate();
+      this.reset();
       const res = this.schema.safeParse(key);
       if (res.success) {
         return { result: 'completed', matched: { leader: this.leader, seqKey: res.data } };
@@ -48,7 +48,7 @@ export class SchemaBasedKeySequence implements KeySequenceStrategy {
     this.pending = true;
   }
 
-  private invalidate(): void {
+  reset(): void {
     this.pending = false;
   }
 }

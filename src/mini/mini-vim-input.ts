@@ -1,8 +1,9 @@
 import type { Theme } from '@earendil-works/pi-coding-agent';
-import { CURSOR_MARKER, getKeybindings, renderFakeCursor, sliceByColumn, type TUI, truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
+import { CURSOR_MARKER, renderFakeCursor, sliceByColumn, type TUI, truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
 import type { EditorRange } from '../editor/editor-compass-controller';
 import { getEditorInternals } from '../editor/types';
 import type { VimEngineConfig } from '../engine/types';
+import type { VimMode } from '../types';
 import { crayon } from '../utils/crayon.util';
 import { getSelectionStyle } from './mini-theme';
 import { MiniVimControl } from './mini-vim-control';
@@ -28,6 +29,7 @@ function singleLinePaste(text: string): string {
 export class MiniVimInput extends MiniVimControl {
   private readonly placeholder: string;
   private readonly modePrefix: Required<MiniVimModePrefixLabels> | undefined;
+  private readonly renderedModePrefixes = new Map<VimMode, string>();
   private pendingPaste: string | undefined;
 
   constructor(
@@ -56,6 +58,7 @@ export class MiniVimInput extends MiniVimControl {
   }
 
   setValue(value: string): void {
+    this.pendingPaste = undefined;
     const { col } = this.getCursor();
     const onChange = this.onChange;
     this.onChange = undefined;
@@ -66,6 +69,11 @@ export class MiniVimInput extends MiniVimControl {
     } finally {
       this.onChange = onChange;
     }
+  }
+
+  override dispose(): void {
+    this.pendingPaste = undefined;
+    super.dispose();
   }
 
   override setText(text: string): void {
@@ -79,11 +87,6 @@ export class MiniVimInput extends MiniVimControl {
   override handleInput(data: string): boolean {
     if (this.pendingPaste === undefined) {
       if (this.getMode() !== 'insert' || !data.startsWith(PASTE_START)) {
-        if (this.getMode() === 'normal' && this.hasDirectKeybindMatch(data)) {
-          return super.handleInput(data);
-        }
-        // Raw LF can match both Ctrl+J (newline) and Enter (submit) in legacy terminals.
-        if (getKeybindings().matches(data, 'tui.input.newLine')) return true;
         return super.handleInput(data);
       }
       this.pendingPaste = '';
@@ -92,8 +95,9 @@ export class MiniVimInput extends MiniVimControl {
 
     // Keep paste chunks away from submit/remap checks, and normalize CRLF even
     // when its two bytes (or the closing delimiter) arrive in different chunks.
+    const prevLen = this.pendingPaste.length;
     this.pendingPaste += data;
-    const end = this.pendingPaste.indexOf(PASTE_END);
+    const end = this.pendingPaste.indexOf(PASTE_END, Math.max(0, prevLen - PASTE_END.length));
     if (end === -1) return true;
 
     const content = singleLinePaste(this.pendingPaste.slice(0, end));
@@ -124,9 +128,12 @@ export class MiniVimInput extends MiniVimControl {
   private renderModePrefix(): string {
     if (!this.modePrefix) return '';
     const mode = this.getMode();
+    const cached = this.renderedModePrefixes.get(mode);
+    if (cached !== undefined) return cached;
     const letter = singleLine(mode === 'altScreen' ? '' : this.modePrefix[mode]);
-    if (!letter) return '';
-    return `${crayon.colorize(letter, { fg: this.vimConfig.getModeColors(mode) })} `;
+    const prefix = letter ? `${crayon.colorize(letter, { fg: this.vimConfig.getModeColors(mode) })} ` : '';
+    this.renderedModePrefixes.set(mode, prefix);
+    return prefix;
   }
 
   private renderValue(width: number): string {

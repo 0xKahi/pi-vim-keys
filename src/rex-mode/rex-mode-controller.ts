@@ -1,6 +1,6 @@
-import { type RexRunResult, type RexStatusTheme, RexUtil } from './rex.util';
+import { REX_PASTE_TIMEOUT_MS, type RexRunResult, type RexStatusTheme, RexUtil } from './rex.util';
 
-export const REX_PASTE_TIMEOUT_MS = 30_000;
+export { REX_PASTE_TIMEOUT_MS };
 
 export interface RexTimers {
   setInterval(callback: () => void, ms: number): ReturnType<typeof setInterval>;
@@ -14,7 +14,7 @@ export interface RexModeControllerOptions {
   setStatus(key: string, text: string | undefined): void;
   notify(message: string, type: 'info' | 'warning' | 'error'): void;
   getTheme(): RexStatusTheme;
-  runRex(): Promise<RexRunResult>;
+  runRex(signal: AbortSignal): Promise<RexRunResult>;
   alwaysShowStatus: boolean;
   timers?: RexTimers;
 }
@@ -26,11 +26,12 @@ export function createRexModeController({ env, ...options }: RexModeFactoryOptio
   return new RexModeController({
     ...options,
     available: availability.available,
-    runRex: async () => {
+    runRex: async signal => {
       if (!availability.available) return { exitCode: null, stderr: '' };
       const { rexBinary } = availability;
-      const client = env.REX_CLIENT ? undefined : await RexUtil.resolveBlockOwner(rexBinary, env);
-      return RexUtil.runPaste(rexBinary, env, client);
+      const client = env.REX_CLIENT ? undefined : await RexUtil.resolveBlockOwner(rexBinary, env, signal);
+      if (signal.aborted) return { exitCode: null, stderr: '' };
+      return RexUtil.runPaste(rexBinary, env, client, signal);
     },
   });
 }
@@ -39,7 +40,7 @@ export class RexModeController {
   private readonly timers: RexTimers;
   private enabled = false;
   private disposed = false;
-  private request: symbol | undefined;
+  private request: AbortController | undefined;
   private frame = 0;
   private spinner: ReturnType<typeof setInterval> | undefined;
   private timeout: ReturnType<typeof setTimeout> | undefined;
@@ -57,7 +58,7 @@ export class RexModeController {
     }
 
     this.enabled = !this.enabled;
-    if (!this.enabled) this.clearPending();
+    if (!this.enabled) this.clearPending(true);
     this.publishStatus();
     this.options.notify(this.enabled ? 'rex-mode on' : 'rex-mode off', 'info');
   }
@@ -73,7 +74,7 @@ export class RexModeController {
   requestPaste(): void {
     if (this.disposed || !this.enabled || this.isPending()) return;
 
-    const request = Symbol();
+    const request = new AbortController();
     this.request = request;
     this.frame = 0;
     this.spinner = this.timers.setInterval(() => {
@@ -83,7 +84,8 @@ export class RexModeController {
     }, RexUtil.SPINNER_INTERVAL_MS);
     this.timeout = this.timers.setTimeout(() => {
       if (this.request !== request) return;
-      this.completePaste();
+      this.clearPending(true);
+      this.publishStatus();
       this.options.notify('Rex paste timed out', 'warning');
     }, REX_PASTE_TIMEOUT_MS);
     this.publishStatus();
@@ -93,13 +95,14 @@ export class RexModeController {
 
   completePaste(): void {
     if (!this.isPending()) return;
-    this.clearPending();
+    this.clearPending(false);
     this.publishStatus();
   }
 
   cancelPaste(): void {
     if (!this.isPending()) return;
-    this.completePaste();
+    this.clearPending(true);
+    this.publishStatus();
     this.options.notify('Rex paste cancelled', 'info');
   }
 
@@ -107,25 +110,27 @@ export class RexModeController {
     if (this.disposed) return;
     this.disposed = true;
     this.enabled = false;
-    this.clearPending();
+    this.clearPending(true);
     this.options.setStatus(RexUtil.STATUS_KEY, undefined);
   }
 
-  private async invokeRex(request: symbol): Promise<void> {
+  private async invokeRex(request: AbortController): Promise<void> {
     let result: RexRunResult;
     try {
-      result = await this.options.runRex();
+      result = await this.options.runRex(request.signal);
     } catch {
       result = { exitCode: null, stderr: '' };
     }
 
-    if (this.request !== request || result.exitCode === 0) return;
+    if (this.request !== request || request.signal.aborted || result.exitCode === 0) return;
     this.completePaste();
     this.options.notify(result.stderr.trim() || 'Rex paste failed', 'error');
   }
 
-  private clearPending(): void {
+  private clearPending(abort: boolean): void {
+    const request = this.request;
     this.request = undefined;
+    if (abort) request?.abort();
     if (this.spinner !== undefined) this.timers.clearInterval(this.spinner);
     if (this.timeout !== undefined) this.timers.clearTimeout(this.timeout);
     this.spinner = undefined;

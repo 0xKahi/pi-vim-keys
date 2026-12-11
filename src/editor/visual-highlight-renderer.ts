@@ -2,6 +2,7 @@ import { CURSOR_MARKER, type Editor, visibleWidth } from '@earendil-works/pi-tui
 import { crayon } from '../utils/crayon.util';
 import { wordWrapLine } from '../utils/editor/word-wrap.util';
 import type { EditorAnchoredRange, EditorRange } from './editor-compass-controller';
+import { firstGrapheme, segmentGraphemes } from './editor-helpers';
 import { type EditorHostServices, type EditorInternals, getEditorInternals } from './types';
 
 type HighlightStyle = (text: string) => string;
@@ -78,11 +79,9 @@ export class VisualHighlightRenderer {
     if (!range) return;
 
     const layout = this.getEditorLayout(width);
-    const layoutLines = this.buildLayoutLines(layout.layoutWidth);
-    const maxScrollOffset = Math.max(0, layoutLines.length - 1);
-    const boundedScrollOffset = Math.max(0, Math.min(Math.floor(scrollOffset), maxScrollOffset));
     const visibleRowCount = this.getVisibleTextRowCount(lines);
-    const visibleLayoutLines = layoutLines.slice(boundedScrollOffset, boundedScrollOffset + visibleRowCount);
+    const boundedScrollOffset = Math.max(0, Math.floor(scrollOffset));
+    const visibleLayoutLines = this.buildLayoutLines(layout.layoutWidth, boundedScrollOffset, visibleRowCount);
 
     for (const [index, layoutLine] of visibleLayoutLines.entries()) {
       const renderedLineIndex = index + 1; // index 0 is the editor's top border
@@ -142,31 +141,21 @@ export class VisualHighlightRenderer {
     return Math.max(0, lines.length - 1);
   }
 
-  private buildLayoutLines(contentWidth: number): LayoutLine[] {
+  private buildLayoutLines(contentWidth: number, boundedScrollOffset: number, visibleRowCount: number): LayoutLine[] {
+    if (visibleRowCount <= 0) return [];
     const editorLines = this.editor.getLines();
     const lines = editorLines.length > 0 ? editorLines : [''];
     const cursor = this.editor.getCursor();
 
-    if (lines.length === 1 && lines[0] === '') {
-      return [
-        {
-          logicalLine: 0,
-          startCol: 0,
-          endCol: 0,
-          text: '',
-          hasCursor: true,
-          cursorPos: 0,
-        },
-      ];
-    }
-
     const layoutLines: LayoutLine[] = [];
+    let row = 0;
 
-    for (let logicalLine = 0; logicalLine < lines.length; logicalLine++) {
+    for (let logicalLine = 0; logicalLine < lines.length && layoutLines.length < visibleRowCount; logicalLine++) {
       const lineText = lines[logicalLine] ?? '';
       const isCurrentLine = logicalLine === cursor.line;
 
       if (visibleWidth(lineText) <= contentWidth) {
+        if (row++ < boundedScrollOffset) continue;
         layoutLines.push({
           logicalLine,
           startCol: 0,
@@ -178,11 +167,12 @@ export class VisualHighlightRenderer {
         continue;
       }
 
-      const chunks = wordWrapLine(lineText, contentWidth, [...this.segment(lineText, 'grapheme')]);
+      const chunks = wordWrapLine(lineText, contentWidth, [...segmentGraphemes(this.editor, lineText)]);
 
-      for (let chunkIndex = 0; chunkIndex < chunks.length; chunkIndex++) {
+      for (let chunkIndex = 0; chunkIndex < chunks.length && layoutLines.length < visibleRowCount; chunkIndex++) {
         const chunk = chunks[chunkIndex];
         if (!chunk) continue;
+        if (row++ < boundedScrollOffset) continue;
 
         const isLastChunk = chunkIndex === chunks.length - 1;
         const cursorPos = cursor.col;
@@ -212,6 +202,8 @@ export class VisualHighlightRenderer {
       }
     }
 
+    // Preserve clamping to the final row when the requested offset exceeds the buffer.
+    if (layoutLines.length === 0 && row > 0) return this.buildLayoutLines(contentWidth, row - 1, visibleRowCount);
     return layoutLines;
   }
 
@@ -259,7 +251,7 @@ export class VisualHighlightRenderer {
 
     const before = this.renderHighlightedSlice(layoutLine, 0, cursorPos, range, style);
     const afterCursor = layoutLine.text.slice(cursorPos);
-    const cursorGrapheme = [...this.segment(afterCursor, 'grapheme')][0]?.segment ?? '';
+    const cursorGrapheme = firstGrapheme(this.editor, afterCursor);
     const cursorEnd = cursorPos + cursorGrapheme.length;
     const cursor = useHardwareCursor
       ? `${marker}${this.renderHighlightedSlice(layoutLine, cursorPos, cursorEnd, range, style)}`
@@ -306,18 +298,14 @@ export class VisualHighlightRenderer {
     localEnd: number,
     ranges: EditorRange[],
   ): Array<{ start: number; end: number }> {
-    const intervals: Array<{ start: number; end: number }> = [];
+    const firstLine = ranges[0]?.line;
+    if (firstLine === undefined) return [];
+    const candidate = ranges[layoutLine.logicalLine - firstLine];
+    if (candidate?.line !== layoutLine.logicalLine) return [];
 
-    for (const range of ranges) {
-      if (range.line !== layoutLine.logicalLine) continue;
-
-      const start = Math.max(localStart, range.startCol - layoutLine.startCol);
-      const end = Math.min(localEnd, range.endCol - layoutLine.startCol);
-
-      if (start < end) intervals.push({ start, end });
-    }
-
-    return intervals.sort((a, b) => a.start - b.start);
+    const start = Math.max(localStart, candidate.startCol - layoutLine.startCol);
+    const end = Math.min(localEnd, candidate.endCol - layoutLine.startCol);
+    return start < end ? [{ start, end }] : [];
   }
 
   private isFocused(): boolean {
@@ -326,11 +314,5 @@ export class VisualHighlightRenderer {
 
   private usesHardwareCursor(): boolean {
     return this.host.isHardwareCursorEnabled();
-  }
-
-  private segment(text: string, mode: 'grapheme' | 'word'): Iterable<Intl.SegmentData> {
-    if (typeof this.editorInternals.segment === 'function') return this.editorInternals.segment(text, mode);
-
-    return new Intl.Segmenter(undefined, { granularity: mode }).segment(text);
   }
 }

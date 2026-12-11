@@ -28,7 +28,7 @@ export class MultiCharKeySequence implements KeySequenceStrategy {
 
       if (this.sequences.has(this.savedSeq)) {
         const seqKey = this.savedSeq;
-        this.invalidate();
+        this.reset();
         return { result: 'completed', matched: { leader: this.leader, seqKey } };
       }
 
@@ -37,7 +37,7 @@ export class MultiCharKeySequence implements KeySequenceStrategy {
         return { result: 'pending', matched: { leader: this.leader, seqKey: this.savedSeq } };
       }
 
-      this.invalidate();
+      this.reset();
       return { result: 'none' };
     }
 
@@ -64,7 +64,7 @@ export class MultiCharKeySequence implements KeySequenceStrategy {
     this.pending = true;
   }
 
-  private invalidate(): void {
+  reset(): void {
     this.pending = false;
     this.savedSeq = '';
   }

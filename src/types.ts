@@ -8,8 +8,6 @@ export type VimMode = z.infer<typeof VimModeSchema>;
 
 export type VimKeyId = KeyId | CapitalLetterKey | MissingSymbolKey;
 
-export type ObjectValues<T> = T[keyof T];
-
 export const BracketPairs: Record<string, { open: string; close: string }> = {
   b: { open: '(', close: ')' },
   '(': { open: '(', close: ')' },

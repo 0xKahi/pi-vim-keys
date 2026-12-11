@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'bun:test';
-// Deep import resolves fine under Bun/Node; it is the parity oracle for our copy.
-import { wordWrapLine as piWordWrapLine } from '../src/utils/editor/pi-tui-internals';
 import { wordWrapLine as localWordWrapLine } from '../src/utils/editor/word-wrap.util';
+// Deep import resolves fine under Bun/Node; it is the parity oracle for our copy.
+import { wordWrapLine as piWordWrapLine } from './helpers/pi-tui-internals';
 
 /**
  * Drift tripwire: our local wordWrapLine must produce output identical to

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import { z } from 'zod';
 import { DEFAULT_KEY_TIMEOUT } from '../constants';
 import type { TimeBasedSequenceOpts } from '../key-sequencer/strategies/time-based-sequence';
-import { type PiVimKeysConfig, PiVimKeysConfigSchema } from '../schemas/config.schema';
+import { DEFAULT_MODE_COLORS, type PiVimKeysConfig } from '../schemas/config.schema';
 import type { VimMode } from '../types';
 import { PathUtil } from '../utils/path.util';
 import { type MiniVimConfig, MiniVimConfigSchema } from './mini-vim-config.schema';
@@ -19,8 +19,10 @@ export function resolveVimConfig({ cwd = process.cwd(), overrides, agentDir }: R
   config: ResolvedMiniVimConfig;
   errors: ConfigError[];
 } {
-  const { colors, normalModeRemap } = PiVimKeysConfigSchema.parse({});
-  const config = { colors, normalModeRemap };
+  const config: { colors: Record<VimMode, string>; normalModeRemap: PiVimKeysConfig['normalModeRemap'] } = {
+    colors: { ...DEFAULT_MODE_COLORS },
+    normalModeRemap: { type: 'single', key: 'escape' },
+  };
   const errors: ConfigError[] = [];
 
   function apply(layer: MiniVimConfig) {

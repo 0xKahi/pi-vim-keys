@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'bun:test';
 import { Editor, type EditorTheme, TuiMainScreen } from '@earendil-works/pi-tui';
+import { EditorCompassController } from '../src/editor/editor-compass-controller';
 import { TextEditController } from '../src/editor/text-edit-controller';
 import { getEditorInternals } from '../src/editor/types';
 
@@ -33,6 +34,19 @@ const firstPaste = Array.from({ length: 12 }, (_, index) => `first paste line ${
 const secondPaste = Array.from({ length: 12 }, (_, index) => `second paste line ${index}`).join('\n');
 
 describe('paste-aware undo and redo', () => {
+  it('selects a paste marker atomically in visual mode', () => {
+    const editor = makeEditor();
+    paste(editor, firstPaste);
+    const marker = editor.getText();
+    expect(marker).toContain('[paste #');
+    const compass = new EditorCompassController(editor);
+    compass.anchor('cursor', { line: 0, col: 0 });
+    const range = compass.getAnchoredRange({ line: 0, col: 0 });
+    expect(range?.ranges).toEqual([{ line: 0, startCol: 0, endCol: marker.length }]);
+    expect(makeController(editor).deleteRange(range)).toBe(true);
+    expect(editor.getText()).toBe('');
+  });
+
   it('undoes a large multiline paste completely', () => {
     const editor = makeEditor('before');
     const controller = makeController(editor);
