@@ -5,13 +5,31 @@ import { CombinedKeybindSchema } from './keybind.schema';
 
 const HtmlColorInputSchema = z.string().regex(COLOR_HEX_REGEX, { message: 'Invalid color format. Must be a 7-character hex code (e.g., #RRGGBB).' });
 
+export const DEFAULT_MODE_COLORS = {
+  normal: '#55BBF9',
+  insert: '#72F6B2',
+  visual: '#D498F8',
+  visualLine: '#D498F8',
+  replace: '#FDF980',
+  altScreen: '#ED7892',
+};
+
+export const PartialModeColorConfigSchema = z.object({
+  normal: HtmlColorInputSchema.optional(),
+  insert: HtmlColorInputSchema.optional(),
+  visual: HtmlColorInputSchema.optional(),
+  visualLine: HtmlColorInputSchema.optional(),
+  replace: HtmlColorInputSchema.optional(),
+  altScreen: HtmlColorInputSchema.optional(),
+});
+
 const ModeColorConfigSchema = z.object({
-  normal: HtmlColorInputSchema.optional().default('#55BBF9'),
-  insert: HtmlColorInputSchema.optional().default('#72F6B2'),
-  visual: HtmlColorInputSchema.optional().default('#D498F8'),
-  visualLine: HtmlColorInputSchema.optional().default('#D498F8'),
-  replace: HtmlColorInputSchema.optional().default('#FDF980'),
-  altScreen: HtmlColorInputSchema.optional().default('#ED7892'),
+  normal: HtmlColorInputSchema.optional().default(DEFAULT_MODE_COLORS.normal),
+  insert: HtmlColorInputSchema.optional().default(DEFAULT_MODE_COLORS.insert),
+  visual: HtmlColorInputSchema.optional().default(DEFAULT_MODE_COLORS.visual),
+  visualLine: HtmlColorInputSchema.optional().default(DEFAULT_MODE_COLORS.visualLine),
+  replace: HtmlColorInputSchema.optional().default(DEFAULT_MODE_COLORS.replace),
+  altScreen: HtmlColorInputSchema.optional().default(DEFAULT_MODE_COLORS.altScreen),
 });
 
 const NormalModeSingleKeySchema = z.object({
@@ -31,14 +49,7 @@ const KeybindConfigSchema = z.partialRecord(VimKeybindSchema, CombinedKeybindSch
 
 export const PiVimKeysConfigSchema = z.object({
   $schema: z.string().optional(),
-  colors: ModeColorConfigSchema.default({
-    normal: '#55BBF9',
-    insert: '#72F6B2',
-    visual: '#D498F8',
-    visualLine: '#D498F8',
-    replace: '#FDF980',
-    altScreen: '#ED7892',
-  }),
+  colors: ModeColorConfigSchema.default(DEFAULT_MODE_COLORS),
   normalModeRemap: NormalModeConfigSchema.default({
     type: 'single',
     key: 'escape',
@@ -50,7 +61,7 @@ export type PiVimKeysConfig = z.infer<typeof PiVimKeysConfigSchema>;
 
 export const PartialPiVimKeysConfigSchema = z.object({
   $schema: z.string().optional(),
-  colors: ModeColorConfigSchema.optional(),
+  colors: PartialModeColorConfigSchema.optional(),
   normalModeRemap: NormalModeConfigSchema.optional(),
   keybinds: KeybindConfigSchema.optional(),
   rexMode: z.object({ alwaysShowStatus: z.boolean().optional() }).optional(),

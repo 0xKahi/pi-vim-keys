@@ -16,7 +16,13 @@ export abstract class MiniVimControl extends Editor {
   private readonly leaderKeybinds: Map<string, MiniVimKeybindHandler>;
   private readonly directKeybinds: Map<string, MiniVimKeybindHandler>;
 
-  constructor(tui: TUI, theme: Theme, config: VimEngineConfig, options: CommonOptions, lineMode: LineMode) {
+  constructor(
+    tui: TUI,
+    theme: Theme,
+    config: VimEngineConfig,
+    options: CommonOptions,
+    private readonly lineMode: LineMode,
+  ) {
     super(tui, toEditorTheme(theme));
 
     this.trimOnSubmit = options.submit?.trim ?? false;
@@ -66,12 +72,15 @@ export abstract class MiniVimControl extends Editor {
 
   override handleInput(data: string): boolean {
     const mode = this.getMode();
-    if (mode === 'normal' && this.engine.getPendingKey() === null && this.hasDirectKeybindMatch(data)) {
-      return this.handleDirectKeybind(data);
+    if (mode === 'normal' && this.engine.getPendingKey() === null) {
+      const handler = this.findDirectKeybind(data);
+      if (handler) return handler() !== false;
     }
     const kb = getKeybindings();
     // Like pi-tui's Editor, the newline binding wins in insert mode: raw LF can match both Ctrl+J and Enter.
-    const isInsertNewLine = mode === 'insert' && kb.matches(data, 'tui.input.newLine');
+    const isNewLine = kb.matches(data, 'tui.input.newLine');
+    if (this.lineMode === 'single' && isNewLine) return true;
+    const isInsertNewLine = mode === 'insert' && isNewLine;
     if ((mode === 'normal' || mode === 'insert') && !isInsertNewLine && kb.matches(data, 'tui.input.submit')) {
       this.submitText();
       return true;
@@ -100,6 +109,7 @@ export abstract class MiniVimControl extends Editor {
   }
 
   dispose(): void {
+    this.engine.uninstallFocusHandoff();
     this.engine.hardwareCursor.restore();
   }
 
@@ -107,20 +117,11 @@ export abstract class MiniVimControl extends Editor {
     super.handleInput(data);
   }
 
-  protected hasDirectKeybindMatch(data: string): boolean {
-    for (const keybind of this.directKeybinds.keys()) {
-      if (matchesKey(data, keybind as KeyId)) return true;
-    }
-    return false;
-  }
-
-  private handleDirectKeybind(data: string): boolean {
+  protected findDirectKeybind(data: string): MiniVimKeybindHandler | undefined {
     for (const [keybind, handler] of this.directKeybinds) {
-      if (matchesKey(data, keybind as KeyId)) {
-        return handler() !== false;
-      }
+      if (matchesKey(data, keybind as KeyId)) return handler;
     }
-    return false;
+    return undefined;
   }
 
   private handleCustomKeybind(key: string, opts: { leader: boolean; raw?: string }): boolean {
@@ -130,7 +131,8 @@ export abstract class MiniVimControl extends Editor {
       return handler() !== false;
     }
     if (opts.raw !== undefined) {
-      return this.handleDirectKeybind(opts.raw);
+      const handler = this.findDirectKeybind(opts.raw);
+      return handler ? handler() !== false : false;
     }
     const handler = this.directKeybinds.get(key);
     if (!handler) return false;
@@ -138,6 +140,7 @@ export abstract class MiniVimControl extends Editor {
   }
 
   private submitText(): void {
+    this.engine.resetPendingSequences();
     const text = this.getExpandedText();
     if (this.clearOnSubmit) this.setText('');
     this.onSubmit?.(this.trimOnSubmit ? text.trim() : text);

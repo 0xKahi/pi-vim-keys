@@ -76,6 +76,58 @@ beforeEach(() => {
 });
 afterEach(() => setKeybindings(previousKeybindings));
 
+describe('VimEngine lifecycle resets', () => {
+  it('uninstalls focus handoff idempotently and preserves the current value', () => {
+    const { engine, editor } = makeEngine();
+    engine.uninstallFocusHandoff();
+    engine.installFocusHandoff();
+    const descriptor = Object.getOwnPropertyDescriptor(editor, 'focused');
+    engine.installFocusHandoff();
+    expect(Object.getOwnPropertyDescriptor(editor, 'focused')?.set).toBe(descriptor?.set);
+    editor.focused = true;
+    engine.uninstallFocusHandoff();
+    engine.uninstallFocusHandoff();
+    expect(Object.getOwnPropertyDescriptor(editor, 'focused')).toEqual({
+      value: true,
+      writable: true,
+      enumerable: true,
+      configurable: true,
+    });
+    engine.installFocusHandoff();
+    editor.focused = false;
+    engine.uninstallFocusHandoff();
+    expect(editor.focused).toBe(false);
+  });
+
+  it('resets inactive sequencers too', () => {
+    const { engine } = makeEngine({ remap: kjRemap });
+    engine.handleInput('g');
+    engine.setMode('visual');
+    engine.handleInput('f');
+    engine.setMode('insert');
+    engine.handleInput('k');
+    engine.resetPendingSequences();
+    for (const mode of ['normal', 'visual', 'insert'] as const) {
+      engine.setMode(mode);
+      expect(engine.getPendingKey()).toBeNull();
+    }
+    engine.handleInput('j');
+    expect(engine.getMode()).toBe('insert');
+  });
+
+  it.each(['normal', 'visual', 'visualLine', 'insert'] as const)('clears %s chords across alt-screen transitions', mode => {
+    const { engine } = makeEngine({ remap: kjRemap });
+    engine.setMode(mode);
+    engine.handleInput(mode === 'insert' ? 'k' : 'g');
+    expect(engine.getPendingKey()).not.toBeNull();
+    engine.setMode('altScreen');
+    engine.setMode(mode);
+    expect(engine.getPendingKey()).toBeNull();
+    engine.handleInput(mode === 'insert' ? 'k' : 'g');
+    expect(engine.getPendingKey()).not.toBeNull();
+  });
+});
+
 describe('VimEngine input ownership', () => {
   it('handles x over a character and on an empty line', () => {
     const { editor, engine, snapshot } = makeEngine({ text: 'a' });

@@ -21,7 +21,7 @@ export class PrintableCharKeySequence implements KeySequenceStrategy {
 
   match(key: string): KeySeqMatchRes {
     if (this.pendingSequence) {
-      this.invalidate();
+      this.reset();
       const char = keyToPrintableChar(key);
       if (char !== null) {
         return { result: 'completed', matched: { leader: this.leader, seqKey: char } };
@@ -45,7 +45,7 @@ export class PrintableCharKeySequence implements KeySequenceStrategy {
     this.pending = true;
   }
 
-  private invalidate(): void {
+  reset(): void {
     this.pending = false;
   }
 }

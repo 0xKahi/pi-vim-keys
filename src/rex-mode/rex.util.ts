@@ -2,6 +2,8 @@ import { type ExecFileException, execFile } from 'node:child_process';
 import { accessSync, constants, statSync } from 'node:fs';
 import { delimiter, resolve } from 'node:path';
 
+export const REX_PASTE_TIMEOUT_MS = 30_000;
+
 export interface RexAvailabilityOptions {
   env: NodeJS.ProcessEnv;
   isExecutable?: (path: string) => boolean;
@@ -30,7 +32,7 @@ export interface RexRunResult {
 type RexExecFile = (
   file: string,
   args: string[],
-  options: { env: NodeJS.ProcessEnv; shell: false; timeout?: number },
+  options: { env: NodeJS.ProcessEnv; shell: false; timeout?: number; signal?: AbortSignal },
   callback: (error: ExecFileException | null, stdout: string, stderr: string) => void,
 ) => void;
 
@@ -80,13 +82,18 @@ export class RexUtil {
     return `${status} ${theme.fg('dim', '•')} ${theme.fg('accent', frame)} ${theme.fg('muted', 'pasting')} ${theme.fg('dim', '(esc to cancel)')}`;
   }
 
-  static resolveBlockOwner(rexBinary: string, env: NodeJS.ProcessEnv, exec: RexExecFile = execFile): Promise<string | undefined> {
+  static resolveBlockOwner(
+    rexBinary: string,
+    env: NodeJS.ProcessEnv,
+    signal?: AbortSignal,
+    exec: RexExecFile = execFile,
+  ): Promise<string | undefined> {
     const block = env.REX_BLOCK;
     if (!block) return Promise.resolve(undefined);
 
     return new Promise(resolve => {
       try {
-        exec(rexBinary, ['block', 'inspect', block, '--json'], { env, shell: false, timeout: 5_000 }, (error, stdout) => {
+        exec(rexBinary, ['block', 'inspect', block, '--json'], { env, shell: false, signal, timeout: 5_000 }, (error, stdout) => {
           if (error) {
             resolve(undefined);
             return;
@@ -106,11 +113,17 @@ export class RexUtil {
     });
   }
 
-  static runPaste(rexBinary: string, env: NodeJS.ProcessEnv = process.env, client?: string, exec: RexExecFile = execFile): Promise<RexRunResult> {
+  static runPaste(
+    rexBinary: string,
+    env: NodeJS.ProcessEnv = process.env,
+    client?: string,
+    signal?: AbortSignal,
+    exec: RexExecFile = execFile,
+  ): Promise<RexRunResult> {
     const args = ['do', ...(client ? ['-C', client] : []), 'pane.paste'];
     return new Promise(resolve => {
       try {
-        exec(rexBinary, args, { env, shell: false }, (error, _stdout, stderr) => {
+        exec(rexBinary, args, { env, shell: false, signal, timeout: REX_PASTE_TIMEOUT_MS }, (error, _stdout, stderr) => {
           const exitCode = error ? (typeof error.code === 'number' ? error.code : null) : 0;
           resolve({ exitCode, stderr: stderr.trim().replace(/^(?:Error:\s*)+/, '') });
         });

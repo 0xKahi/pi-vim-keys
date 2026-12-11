@@ -1,5 +1,6 @@
 import type { Editor } from '@earendil-works/pi-tui';
 import type { EditorAnchoredRange, EditorCoordinate } from './editor-compass-controller';
+import { clamp, comparePositions, firstGrapheme, lastGraphemeStart, resetCursorMemory, segmentGraphemes } from './editor-helpers';
 import { type EditorHostServices, type EditorInternals, type EditorState, getEditorInternals } from './types';
 
 export type NewLineDirection = 'up' | 'down';
@@ -118,7 +119,7 @@ export class TextEditController {
     this.setRegister({ type: 'line', lines: [state.lines[state.cursorLine] ?? ''] });
     this.startEdit();
     state.lines.splice(state.cursorLine, 1);
-    state.cursorLine = this.clamp(state.cursorLine, 0, state.lines.length - 1);
+    state.cursorLine = clamp(state.cursorLine, 0, state.lines.length - 1);
     this.setCursorCol(Math.min(oldCol, (state.lines[state.cursorLine] ?? '').length));
     this.finishEdit();
     return true;
@@ -138,8 +139,8 @@ export class TextEditController {
     let closeAt: EditorCoordinate;
 
     if (range.type === 'line') {
-      const startLine = this.clamp(Math.floor(range.start.line), 0, state.lines.length - 1);
-      const endLine = this.clamp(Math.floor(range.end.line), 0, state.lines.length - 1);
+      const startLine = clamp(Math.floor(range.start.line), 0, state.lines.length - 1);
+      const endLine = clamp(Math.floor(range.end.line), 0, state.lines.length - 1);
       const from = Math.min(startLine, endLine);
       const to = Math.max(startLine, endLine);
       openAt = { line: from, col: 0 };
@@ -158,7 +159,7 @@ export class TextEditController {
     }
 
     // Nothing left to wrap (e.g. `inside` on a one/two grapheme selection).
-    if (this.compareCoordinates(openAt, closeAt) > 0) return false;
+    if (comparePositions(openAt, closeAt) > 0) return false;
 
     this.startEdit();
     // Insert the closing string first so the opening insertion offsets stay valid.
@@ -179,31 +180,15 @@ export class TextEditController {
     return this.pasteText(singleLine ? text.replace(/\r\n|[\r\n]/g, ' ') : text, direction);
   }
 
-  newLine(direction: NewLineDirection, wrap = false): boolean {
+  newLine(direction: NewLineDirection): boolean {
     const state = this.getState();
     if (!state) return false;
 
     this.normalizeState(state);
     this.startEdit();
 
-    const currentLine = state.lines[state.cursorLine] ?? '';
-
-    if (!wrap) {
-      const insertAt = direction === 'up' ? state.cursorLine : state.cursorLine + 1;
-      state.lines.splice(insertAt, 0, '');
-      state.cursorLine = insertAt;
-      this.setCursorCol(0);
-      this.finishEdit();
-      return true;
-    }
-
-    const before = currentLine.slice(0, state.cursorCol);
-    const after = currentLine.slice(state.cursorCol);
-
-    state.lines[state.cursorLine] = before;
-
     const insertAt = direction === 'up' ? state.cursorLine : state.cursorLine + 1;
-    state.lines.splice(insertAt, 0, after);
+    state.lines.splice(insertAt, 0, '');
     state.cursorLine = insertAt;
     this.setCursorCol(0);
     this.finishEdit();
@@ -231,10 +216,10 @@ export class TextEditController {
     const line = state.lines[state.cursorLine] ?? '';
     if (state.cursorCol >= line.length) return false;
 
-    const current = this.segment(line.slice(state.cursorCol))[0];
+    const current = firstGrapheme(this.editor, line.slice(state.cursorCol));
     if (!current) return false;
 
-    const end = state.cursorCol + current.segment.length;
+    const end = state.cursorCol + current.length;
 
     this.startEdit();
     state.lines[state.cursorLine] = line.slice(0, state.cursorCol) + char + line.slice(end);
@@ -253,8 +238,8 @@ export class TextEditController {
     if (state.cursorCol >= line.length) {
       state.lines[state.cursorLine] = line + char;
     } else {
-      const current = this.segment(line.slice(state.cursorCol))[0];
-      const end = state.cursorCol + (current?.segment.length ?? char.length);
+      const current = firstGrapheme(this.editor, line.slice(state.cursorCol));
+      const end = state.cursorCol + (current.length || char.length);
       state.lines[state.cursorLine] = line.slice(0, state.cursorCol) + char + line.slice(end);
     }
     this.setCursorCol(state.cursorCol + char.length);
@@ -278,10 +263,10 @@ export class TextEditController {
     }
 
     const line = state.lines[state.cursorLine] ?? '';
-    const keptGraphemes = this.segment(line.slice(entryCol, state.cursorCol)).slice(0, -1);
+    const keptGraphemes = [...segmentGraphemes(this.editor, line.slice(entryCol, state.cursorCol))].slice(0, -1);
     const newTyped = keptGraphemes.map(grapheme => grapheme.segment).join('');
 
-    const originalGraphemes = this.segment(originalLine.slice(entryCol));
+    const originalGraphemes = [...segmentGraphemes(this.editor, originalLine.slice(entryCol))];
     let consumed = 0;
     for (let index = 0; index < keptGraphemes.length && index < originalGraphemes.length; index++) {
       consumed += originalGraphemes[index]?.segment.length ?? 0;
@@ -383,25 +368,18 @@ export class TextEditController {
   private nextGraphemeCoordinate(coord: EditorCoordinate, state: EditorState): EditorCoordinate {
     const line = state.lines[coord.line] ?? '';
     const afterCursor = line.slice(coord.col);
-    const firstGrapheme = this.segment(afterCursor)[0];
-    return { line: coord.line, col: coord.col + (firstGrapheme?.segment.length ?? 0) };
+    const grapheme = firstGrapheme(this.editor, afterCursor);
+    return { line: coord.line, col: coord.col + grapheme.length };
   }
 
   private previousGraphemeCoordinate(coord: EditorCoordinate, state: EditorState): EditorCoordinate {
     const line = state.lines[coord.line] ?? '';
     const beforeCursor = line.slice(0, coord.col);
-    const graphemes = this.segment(beforeCursor);
-    const lastGrapheme = graphemes[graphemes.length - 1];
-    return { line: coord.line, col: lastGrapheme?.index ?? coord.col };
+    return { line: coord.line, col: lastGraphemeStart(this.editor, beforeCursor) };
   }
 
   private orderCoordinates(a: EditorCoordinate, b: EditorCoordinate): { start: EditorCoordinate; end: EditorCoordinate } {
-    return this.compareCoordinates(a, b) <= 0 ? { start: a, end: b } : { start: b, end: a };
-  }
-
-  private compareCoordinates(a: EditorCoordinate, b: EditorCoordinate): number {
-    if (a.line !== b.line) return a.line - b.line;
-    return a.col - b.col;
+    return comparePositions(a, b) <= 0 ? { start: a, end: b } : { start: b, end: a };
   }
 
   private setRegister(entry: RegisterEntry): void {
@@ -409,8 +387,8 @@ export class TextEditController {
   }
 
   private getLineSpanLines(startLine: number, endLine: number, state: EditorState): string[] {
-    const normalizedStartLine = this.clamp(Math.floor(startLine), 0, state.lines.length - 1);
-    const normalizedEndLine = this.clamp(Math.floor(endLine), 0, state.lines.length - 1);
+    const normalizedStartLine = clamp(Math.floor(startLine), 0, state.lines.length - 1);
+    const normalizedEndLine = clamp(Math.floor(endLine), 0, state.lines.length - 1);
     const from = Math.min(normalizedStartLine, normalizedEndLine);
     const to = Math.max(normalizedStartLine, normalizedEndLine);
     return state.lines.slice(from, to + 1);
@@ -440,10 +418,10 @@ export class TextEditController {
     if (line.length === 0 || state.cursorCol >= line.length) return { line: state.cursorLine, col: line.length };
 
     const afterCursor = line.slice(state.cursorCol);
-    const firstGrapheme = this.segment(afterCursor)[0];
+    const grapheme = firstGrapheme(this.editor, afterCursor);
     return {
       line: state.cursorLine,
-      col: state.cursorCol + (firstGrapheme?.segment.length ?? 1),
+      col: state.cursorCol + grapheme.length,
     };
   }
 
@@ -481,14 +459,12 @@ export class TextEditController {
 
     const line = state.lines[end.line] ?? '';
     const beforeCursor = line.slice(0, end.col);
-    const graphemes = this.segment(beforeCursor);
-    const lastGrapheme = graphemes[graphemes.length - 1];
-    if (lastGrapheme) this.setCursorCol(lastGrapheme.index);
+    this.setCursorCol(lastGraphemeStart(this.editor, beforeCursor));
   }
 
   private deleteLineSpan(startLine: number, endLine: number, state: EditorState): boolean {
-    const normalizedStartLine = this.clamp(Math.floor(startLine), 0, state.lines.length - 1);
-    const normalizedEndLine = this.clamp(Math.floor(endLine), 0, state.lines.length - 1);
+    const normalizedStartLine = clamp(Math.floor(startLine), 0, state.lines.length - 1);
+    const normalizedEndLine = clamp(Math.floor(endLine), 0, state.lines.length - 1);
     const deleteFrom = Math.min(normalizedStartLine, normalizedEndLine);
     const deleteTo = Math.max(normalizedStartLine, normalizedEndLine);
     const deleteCount = deleteTo - deleteFrom + 1;
@@ -506,7 +482,7 @@ export class TextEditController {
     }
 
     state.lines.splice(deleteFrom, deleteCount);
-    state.cursorLine = this.clamp(deleteFrom, 0, state.lines.length - 1);
+    state.cursorLine = clamp(deleteFrom, 0, state.lines.length - 1);
     this.setCursorCol(0);
     this.finishEdit();
     return true;
@@ -545,9 +521,7 @@ export class TextEditController {
 
     if (state.cursorCol > 0) {
       const beforeCursor = line.slice(0, state.cursorCol);
-      const graphemes = this.segment(beforeCursor);
-      const lastGrapheme = graphemes[graphemes.length - 1];
-      const deleteFrom = lastGrapheme?.index ?? state.cursorCol - 1;
+      const deleteFrom = lastGraphemeStart(this.editor, beforeCursor);
 
       if (opts.saveToRegister) this.setRegister({ type: 'character', lines: [line.slice(deleteFrom, state.cursorCol)] });
       this.startEdit();
@@ -580,9 +554,7 @@ export class TextEditController {
 
     if (state.cursorCol < line.length) {
       const afterCursor = line.slice(state.cursorCol);
-      const graphemes = this.segment(afterCursor);
-      const firstGrapheme = graphemes[0];
-      const deleteTo = state.cursorCol + (firstGrapheme?.segment.length ?? 1);
+      const deleteTo = state.cursorCol + firstGrapheme(this.editor, afterCursor).length;
 
       if (opts.saveToRegister) this.setRegister({ type: 'character', lines: [line.slice(state.cursorCol, deleteTo)] });
       this.startEdit();
@@ -698,10 +670,7 @@ export class TextEditController {
   }
 
   private resetCursorState(): void {
-    const internal = this.getInternal();
-    internal.lastAction = null;
-    internal.preferredVisualCol = null;
-    internal.snappedFromCursorCol = null;
+    resetCursorMemory(this.getInternal());
   }
 
   private setCursorCol(col: number): void {
@@ -709,35 +678,16 @@ export class TextEditController {
     if (!state) return;
 
     const line = state.lines[state.cursorLine] ?? '';
-    state.cursorCol = this.clamp(Math.floor(col), 0, line.length);
+    state.cursorCol = clamp(Math.floor(col), 0, line.length);
     this.resetCursorState();
   }
 
   private normalizeState(state: EditorState): void {
     if (state.lines.length === 0) state.lines = [''];
 
-    state.cursorLine = this.clamp(Math.floor(state.cursorLine), 0, state.lines.length - 1);
+    state.cursorLine = clamp(Math.floor(state.cursorLine), 0, state.lines.length - 1);
     const line = state.lines[state.cursorLine] ?? '';
-    state.cursorCol = this.clamp(Math.floor(state.cursorCol), 0, line.length);
-  }
-
-  private segment(text: string): Intl.SegmentData[] {
-    const internal = this.getInternal();
-    if (typeof internal.segment === 'function') {
-      return [...internal.segment(text, 'grapheme')];
-    }
-
-    if (typeof Intl.Segmenter === 'function') {
-      return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)];
-    }
-
-    const segments: Intl.SegmentData[] = [];
-    let index = 0;
-    for (const segment of text) {
-      segments.push({ segment, index, input: text });
-      index += segment.length;
-    }
-    return segments;
+    state.cursorCol = clamp(Math.floor(state.cursorCol), 0, line.length);
   }
 
   private getState(): EditorState | undefined {
@@ -794,9 +744,5 @@ export class TextEditController {
     if (a.lines.length !== b.lines.length) return false;
 
     return a.lines.every((line, index) => line === b.lines[index]);
-  }
-
-  private clamp(value: number, min: number, max: number): number {
-    return Math.max(min, Math.min(max, value));
   }
 }

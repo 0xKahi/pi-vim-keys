@@ -20,10 +20,10 @@ export function partitionVimKeybinds<T>(record: Partial<Record<VimKeybind, T>>, 
       const key = vimKeybind.slice('<leader>'.length);
       const res = VimBaseKeySequenceSchema.safeParse(key);
       if (res.success) {
-        leaderMap.set(res.data, value as T);
+        leaderMap.set(res.data, value);
       }
     } else {
-      directMap.set(vimKeybind, value as T);
+      directMap.set(vimKeybind, value);
     }
   }
 

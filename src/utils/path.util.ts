@@ -23,15 +23,15 @@ export class PathUtil {
   static findExtensionConfig(input: FindVimKeysConfigInput): FileSearchResult {
     switch (input.type) {
       case 'global': {
-        return PathUtil.findFile(PathUtil.getEtensionConfig([input.agentDir ?? getAgentDir()]));
+        return PathUtil.findFile(PathUtil.getExtensionConfig([input.agentDir ?? getAgentDir()]));
       }
       case 'project': {
-        return PathUtil.findFile(PathUtil.getEtensionConfig([input.cwd, '.pi']));
+        return PathUtil.findFile(PathUtil.getExtensionConfig([input.cwd, '.pi']));
       }
     }
   }
 
-  private static getEtensionConfig(paths: string[]): string {
+  private static getExtensionConfig(paths: string[]): string {
     return path.join(...paths, 'extensions', EXTENSION_ID, 'config.json');
   }
 }

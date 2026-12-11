@@ -1,4 +1,5 @@
 import type { Editor } from '@earendil-works/pi-tui';
+import { clamp, comparePositions, firstGrapheme } from './editor-helpers';
 
 export type AnchorType = 'cursor' | 'line';
 
@@ -20,11 +21,6 @@ export type EditorAnchoredRange = {
   start: EditorCoordinate;
   end: EditorCoordinate; // exclusive
   ranges: EditorRange[];
-};
-
-export type AnchorOptions = {
-  type: AnchorType;
-  at?: EditorCoordinate;
 };
 
 type AnchorState = {
@@ -131,13 +127,8 @@ export class EditorCompassController {
   }
 
   private orderCoordinates(a: EditorCoordinate, b: EditorCoordinate): { start: EditorCoordinate; end: EditorCoordinate } {
-    if (this.compareCoordinates(a, b) <= 0) return { start: a, end: b };
+    if (comparePositions(a, b) <= 0) return { start: a, end: b };
     return { start: b, end: a };
-  }
-
-  private compareCoordinates(a: EditorCoordinate, b: EditorCoordinate): number {
-    if (a.line !== b.line) return a.line - b.line;
-    return a.col - b.col;
   }
 
   private advanceOneGrapheme(position: EditorCoordinate, lines: string[]): EditorCoordinate {
@@ -145,18 +136,18 @@ export class EditorCompassController {
     if (position.col >= lineText.length) return position;
 
     const afterCursor = lineText.slice(position.col);
-    const firstGrapheme = this.segment(afterCursor)[0];
+    const grapheme = firstGrapheme(this.editor, afterCursor);
 
     return {
       line: position.line,
-      col: position.col + (firstGrapheme?.segment.length ?? 1),
+      col: position.col + grapheme.length,
     };
   }
 
   private normalizeCoordinate(position: EditorCoordinate, lines: string[]): EditorCoordinate {
     const maxLine = Math.max(0, lines.length - 1);
-    const line = this.clamp(Math.floor(position.line), 0, maxLine);
-    const col = this.clamp(Math.floor(position.col), 0, this.getLineText(lines, line).length);
+    const line = clamp(Math.floor(position.line), 0, maxLine);
+    const col = clamp(Math.floor(position.col), 0, this.getLineText(lines, line).length);
 
     return { line, col };
   }
@@ -168,23 +159,5 @@ export class EditorCompassController {
 
   private getLineText(lines: string[], line: number): string {
     return lines[line] ?? '';
-  }
-
-  private segment(text: string): Intl.SegmentData[] {
-    if (typeof Intl.Segmenter === 'function') {
-      return [...new Intl.Segmenter(undefined, { granularity: 'grapheme' }).segment(text)];
-    }
-
-    const segments: Intl.SegmentData[] = [];
-    let index = 0;
-    for (const segment of text) {
-      segments.push({ segment, index, input: text });
-      index += segment.length;
-    }
-    return segments;
-  }
-
-  private clamp(value: number, min: number, max: number): number {
-    return Math.max(min, Math.min(max, value));
   }
 }

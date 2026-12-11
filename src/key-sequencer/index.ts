@@ -15,9 +15,10 @@ export interface KeySequenceStrategy {
   /** leader key to start sequence */
   readonly leader: VimKeyId;
 
-  pendingSequence: boolean;
+  readonly pendingSequence: boolean;
 
   match(key: string): KeySeqMatchRes;
+  reset(): void;
 }
 
 export class KeySequencer {
@@ -43,8 +44,8 @@ export class KeySequencer {
     return null;
   }
 
-  match(data: string): KeySeqMatchRes {
-    const parsed = parseKey(data);
+  match(data: string, ...parsedKey: [ReturnType<typeof parseKey>?]): KeySeqMatchRes {
+    const parsed = parsedKey.length > 0 ? parsedKey[0] : parseKey(data);
     if (!parsed) return { result: 'none' };
 
     const strategy = this.registry.get(this.pendingKey?.leader ?? parsed);
@@ -52,7 +53,7 @@ export class KeySequencer {
       const data = strategy.match(parsed);
       if (data.result === 'pending') {
         this.lastPendingLeader = strategy.leader;
-        if (data?.matched?.seqKey) this.lastPendingSeqKey = data?.matched?.seqKey;
+        this.lastPendingSeqKey = data.matched?.seqKey ?? null;
       } else {
         this.clearPendingMatch();
       }
@@ -67,6 +68,11 @@ export class KeySequencer {
       throw new Error(`leaderKey: ${strategy.leader} already registered`);
     }
     this._registry.set(strategy.leader, strategy);
+  }
+
+  reset(): void {
+    for (const strategy of this.registry.values()) strategy.reset();
+    this.clearPendingMatch();
   }
 
   private clearPendingMatch() {

@@ -29,11 +29,11 @@ The goal is to keep that unsafe coupling contained, tested, and easy to fix when
   - Local runtime copy of Pi's `wordWrapLine`.
   - This exists because Pi's extension loader cannot safely load deep imports like `@earendil-works/pi-tui/dist/components/editor.js` at runtime.
 
-- `src/utils/editor/pi-tui-internals.ts`
-  - Test-only deep import of Pi internals.
-  - Do not import this from runtime code reachable from `src/index.ts`.
-
 ### Tests
+
+- `test/helpers/pi-tui-internals.ts`
+  - Test-only deep import of Pi internals, excluded from the published package.
+  - Do not import this from runtime code reachable from `src/index.ts`.
 
 - `test/editor-internals.test.ts`
   - Runtime tripwire for `EditorInternals`.
@@ -91,7 +91,7 @@ If highlights appear shifted, wrap at the wrong place, or target the wrong visib
 
 Runtime code uses our local `src/utils/editor/word-wrap.util.ts` copy.
 
-The parity oracle is Pi's real `wordWrapLine`, imported only in tests via `src/utils/editor/pi-tui-internals.ts`.
+The parity oracle is Pi's real `wordWrapLine`, imported only in tests via `test/helpers/pi-tui-internals.ts`.
 
 If `test/word-wrap.util.test.ts` fails after a Pi update, compare our local copy with Pi's implementation in:
 

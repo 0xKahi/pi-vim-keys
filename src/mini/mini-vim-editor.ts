@@ -19,7 +19,9 @@ export class MiniVimEditor extends MiniVimControl {
   }
 
   override render(width: number): string[] {
+    this.topHiddenLineCount = 0;
     const lines = super.render(width);
+    if (lines.length === 0) return lines;
     this.engine.hardwareCursor.stripFakeCursor(lines);
 
     // Keep a recognizable border for the visual overlay even when Pi's scroll

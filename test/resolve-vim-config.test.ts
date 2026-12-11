@@ -5,7 +5,7 @@ import { dirname, join } from 'node:path';
 import { MiniVimConfigSchema } from '../src/config/mini-vim-config.schema';
 import { normalModeRemapToSequence, resolveVimConfig, toVimEngineConfig } from '../src/config/resolve-vim-config';
 import { DEFAULT_KEY_TIMEOUT } from '../src/constants';
-import { PiVimKeysConfigSchema } from '../src/schemas/config.schema';
+import { DEFAULT_MODE_COLORS, PartialPiVimKeysConfigSchema, PiVimKeysConfigSchema } from '../src/schemas/config.schema';
 
 const defaults = PiVimKeysConfigSchema.parse({});
 const escapeRemap = { type: 'single', key: 'escape' } as const;
@@ -38,6 +38,16 @@ describe('resolveVimConfig', () => {
 
   it('uses defaults on a fresh install', () => {
     expect(resolveVimConfig({ cwd, agentDir })).toEqual({ config: { colors: defaults.colors, normalModeRemap: escapeRemap }, errors: [] });
+  });
+
+  it('does not mutate shared defaults when applying sparse parsed overrides', () => {
+    const original = { ...DEFAULT_MODE_COLORS };
+    const overrides = PartialPiVimKeysConfigSchema.parse({ colors: { normal: '#445566' } });
+    writeConfig(globalPath, { colors: { insert: '#112233' } });
+    expect(resolveVimConfig({ cwd, agentDir, overrides }).config.colors).toEqual({ ...original, insert: '#112233', normal: '#445566' });
+    expect(DEFAULT_MODE_COLORS).toEqual(original);
+    rmSync(globalPath);
+    expect(resolveVimConfig({ cwd, agentDir }).config.colors).toEqual(original);
   });
 
   it('uses the global remap and adapts it to the engine', () => {

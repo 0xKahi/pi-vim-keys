@@ -77,6 +77,48 @@ const TOGGLED_OFF: Parameters<RexModeControllerOptions['notify']> = ['rex-mode o
 const STARTED: Parameters<RexModeControllerOptions['notify']> = ['Rex paste started (esc to cancel)', 'info'];
 
 describe('createRexModeController client selection', () => {
+  test.each(['cancel', 'dispose'] as const)('%s during owner lookup prevents a late paste', async action => {
+    const owner = Promise.withResolvers<string | undefined>();
+    const availability = spyOn(RexUtil, 'resolveAvailability').mockReturnValue({ available: true, rexBinary: '/rex/bin/rex' });
+    const resolveBlockOwner = spyOn(RexUtil, 'resolveBlockOwner').mockReturnValue(owner.promise);
+    const runPaste = spyOn(RexUtil, 'runPaste').mockResolvedValue({ exitCode: 0, stderr: '' });
+    const notify = mock<RexModeControllerOptions['notify']>(() => {});
+    const controller = createRexModeController({
+      env: { REX_BLOCK: 'block:123' },
+      setStatus: () => {},
+      notify,
+      getTheme: () => ({ fg: (_color, text) => text }),
+      alwaysShowStatus: false,
+    });
+
+    try {
+      controller.toggle();
+      controller.requestPaste();
+      const signal = resolveBlockOwner.mock.calls[0]?.[2];
+      expect(signal?.aborted).toBe(false);
+      if (action === 'cancel') controller.cancelPaste();
+      else controller.dispose();
+      expect(signal?.aborted).toBe(true);
+      expect(controller.isPending()).toBe(false);
+
+      // A new request must not make the cancelled lookup active again.
+      if (action === 'cancel') {
+        resolveBlockOwner.mockReturnValue(new Promise(() => {}));
+        controller.requestPaste();
+      }
+      owner.resolve('client:123');
+      await owner.promise;
+      await Promise.resolve();
+      expect(runPaste).not.toHaveBeenCalled();
+      expect(notify.mock.calls.some(([, type]) => type === 'error')).toBe(false);
+    } finally {
+      controller.dispose();
+      runPaste.mockRestore();
+      resolveBlockOwner.mockRestore();
+      availability.mockRestore();
+    }
+  });
+
   test.each([
     { label: 'REX_CLIENT overrides the owner', override: 'manual-client', owner: 'client:123', expectedClient: undefined },
     { label: 'uses the block owner', override: undefined, owner: 'client:123', expectedClient: 'client:123' },
@@ -100,8 +142,9 @@ describe('createRexModeController client selection', () => {
       controller.toggle();
       controller.requestPaste();
       await Promise.resolve();
-      expect(resolveBlockOwner.mock.calls).toEqual(override ? [] : [[rexBinary, env]]);
-      expect(runPaste.mock.calls).toEqual([[rexBinary, env, expectedClient]]);
+      expect(resolveBlockOwner.mock.calls).toEqual(override ? [] : [[rexBinary, env, expect.any(AbortSignal)]]);
+      expect(runPaste.mock.calls).toEqual([[rexBinary, env, expectedClient, expect.any(AbortSignal)]]);
+      if (!override) expect(resolveBlockOwner.mock.calls[0]?.[2]).toBe(runPaste.mock.calls[0]?.[3]);
 
       if (!override && owner) {
         controller.completePaste();
@@ -109,7 +152,7 @@ describe('createRexModeController client selection', () => {
         controller.requestPaste();
         await Promise.resolve();
         expect(resolveBlockOwner).toHaveBeenCalledTimes(2);
-        expect(runPaste).toHaveBeenLastCalledWith(rexBinary, env, 'client:456');
+        expect(runPaste).toHaveBeenLastCalledWith(rexBinary, env, 'client:456', expect.any(AbortSignal));
       }
     } finally {
       controller.dispose();
@@ -121,6 +164,53 @@ describe('createRexModeController client selection', () => {
 });
 
 describe('RexModeController', () => {
+  test.each(['cancel', 'dispose', 'toggle', 'timeout'] as const)('%s aborts in-flight execution without reporting an abort error', async action => {
+    const { controller, clock, notify, runRex } = setup({
+      runRex: signal =>
+        new Promise((_resolve, reject) => {
+          signal.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')), { once: true });
+        }),
+    });
+    controller.toggle();
+    controller.requestPaste();
+    const signal = runRex.mock.calls[0]?.[0];
+    expect(signal?.aborted).toBe(false);
+
+    if (action === 'cancel') controller.cancelPaste();
+    else if (action === 'dispose') controller.dispose();
+    else if (action === 'toggle') controller.toggle();
+    else clock.advance(REX_PASTE_TIMEOUT_MS);
+    await Promise.resolve();
+
+    expect(signal?.aborted).toBe(true);
+    expect(controller.isPending()).toBe(false);
+    expect(clock.count()).toBe(0);
+    const ending: Parameters<RexModeControllerOptions['notify']>[] =
+      action === 'timeout'
+        ? [['Rex paste timed out', 'warning']]
+        : action === 'cancel'
+          ? [['Rex paste cancelled', 'info']]
+          : action === 'toggle'
+            ? [TOGGLED_OFF]
+            : [];
+    expect(notify.mock.calls).toEqual([TOGGLED_ON, STARTED, ...ending]);
+  });
+
+  test('completePaste clears pending state and timers without aborting the in-flight signal', () => {
+    const deferred = Promise.withResolvers<RexRunResult>();
+    const { controller, clock, runRex } = setup({ runRex: () => deferred.promise });
+    controller.toggle();
+    controller.requestPaste();
+    const signal = runRex.mock.calls[0]?.[0];
+    expect(signal?.aborted).toBe(false);
+
+    controller.completePaste();
+
+    expect(signal?.aborted).toBe(false);
+    expect(controller.isPending()).toBe(false);
+    expect(clock.count()).toBe(0);
+  });
+
   test('starts off, publishes initial status, and updates status when toggled', () => {
     const { controller, setStatus, runRex, notify } = setup({ alwaysShowStatus: true });
     expect(controller.isEnabled()).toBe(false);

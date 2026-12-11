@@ -5,13 +5,13 @@
 This folder contains low-level editor utilities used by the vim modal layer to mirror Pi TUI's internal rendering behavior without violating Pi's extension-loader constraints.
 
 - `word-wrap.util.ts` — Runtime-safe, standalone parity copy of Pi's `wordWrapLine`. It splits a single logical line into visual-line `WrappedChunk`s matching Pi's geometry; the renderer combines it with Pi's recorded `lastWidth`.
-- `pi-tui-internals.ts` — TEST-ONLY parity bridge to Pi TUI's real `wordWrapLine` and `TextChunk` type. It is never part of runtime loading and introduces no runtime deep import.
+- `test/helpers/pi-tui-internals.ts` — TEST-ONLY parity bridge to Pi TUI's real `wordWrapLine` and `TextChunk` type. It is never part of runtime loading and introduces no runtime deep import.
 
 These utilities enable `VisualHighlightRenderer` to compute the same visual-row layout Pi produced during `super.render()`, which is required to overlay visual-mode selection highlighting on wrapped text.
 
 ## Design
 
-The folder intentionally separates runtime usage from test-time verification because Pi's extension loader resolves bare `@earendil-works/pi-tui` to the package main file and then appends subpaths. The runtime uses only `word-wrap.util.ts`; `pi-tui-internals.ts` is a TEST-ONLY parity bridge because a deep import of `@earendil-works/pi-tui/dist/components/editor.js` is unsafe at runtime but resolves during tests.
+Runtime usage is separated from test-time verification because Pi's extension loader resolves bare `@earendil-works/pi-tui` to the package main file and then appends subpaths. The runtime uses only `word-wrap.util.ts`; `test/helpers/pi-tui-internals.ts` is a TEST-ONLY parity bridge because a deep import of `@earendil-works/pi-tui/dist/components/editor.js` is unsafe at runtime but resolves during tests.
 
 ### `wordWrapLine` algorithm
 
@@ -41,7 +41,7 @@ Special cases:
 
 ### Test bridge
 
-`pi-tui-internals.ts` re-exports `{ type TextChunk, wordWrapLine }` from Pi's internal editor module. The test `test/word-wrap.util.test.ts` compares `localWordWrapLine(...)` against `piWordWrapLine(...)` across a battery of lines, widths, and pre-segmented inputs. This parity test acts as a drift tripwire: if Pi changes its wrap algorithm, the test fails and signals that `word-wrap.util.ts` must be updated.
+`test/helpers/pi-tui-internals.ts` re-exports `{ type TextChunk, wordWrapLine }` from Pi's internal editor module. The test `test/word-wrap.util.test.ts` compares `localWordWrapLine(...)` against `piWordWrapLine(...)` across a battery of lines, widths, and pre-segmented inputs. This parity test acts as a drift tripwire: if Pi changes its wrap algorithm, the test fails and signals that `word-wrap.util.ts` must be updated.
 
 ## Flow
 
@@ -54,7 +54,7 @@ Special cases:
 
 At test time:
 
-1. `test/word-wrap.util.test.ts` imports `piWordWrapLine` through the TEST-ONLY `src/utils/editor/pi-tui-internals.ts` bridge.
+1. `test/word-wrap.util.test.ts` imports `piWordWrapLine` through the TEST-ONLY `test/helpers/pi-tui-internals.ts` bridge.
 2. For every test line and width, it asserts structural equality between `localWordWrapLine(line, width)` and `piWordWrapLine(line, width)`.
 3. A second test exercises the `preSegmented` path to ensure the optimization matches Pi's behavior.
 
@@ -64,7 +64,7 @@ At test time:
 
 - `@earendil-works/pi-tui` public API:
   - `visibleWidth` — used by `wordWrapLine` to measure grapheme display width.
-- `@earendil-works/pi-tui/dist/components/editor.js` — imported only by `pi-tui-internals.ts`, and only inside tests, to access the real `wordWrapLine` and `TextChunk` type.
+- `@earendil-works/pi-tui/dist/components/editor.js` — imported only by `test/helpers/pi-tui-internals.ts`, and only inside tests, to access the real `wordWrapLine` and `TextChunk` type.
 
 ### Consumers
 

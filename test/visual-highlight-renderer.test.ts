@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import { Editor, type EditorTheme, TuiMainScreen, visibleWidth } from '@earendil-works/pi-tui';
 import type { EditorAnchoredRange } from '../src/editor/editor-compass-controller';
+import { getEditorInternals } from '../src/editor/types';
 import { VisualHighlightRenderer } from '../src/editor/visual-highlight-renderer';
 import { crayon } from '../src/utils/crayon.util';
 
@@ -32,6 +33,7 @@ function makeEditor(text: string, paddingX: number, rows = 30): Editor {
 // White-box access: these are drift tripwires, so reaching into private layout
 // helpers is intentional.
 type RendererInternals = {
+  buildLayoutLines(width: number, scrollOffset: number, visibleRowCount: number): Array<{ logicalLine: number; text: string }>;
   getEditorLayout(width: number): { contentWidth: number; layoutWidth: number; paddingX: number };
   getVisibleTextRowCount(lines: string[]): number;
 };
@@ -89,6 +91,75 @@ describe('VisualHighlightRenderer layout drift', () => {
       });
     }
   }
+});
+
+describe('VisualHighlightRenderer viewport walk', () => {
+  it('stops before inspecting lines below the viewport', () => {
+    const editor = makeEditor('first\nsecond\nthird', 0);
+    const lines = ['first', 'second', 'third'];
+    Object.defineProperty(lines, 2, {
+      get: () => {
+        throw new Error('read below viewport');
+      },
+    });
+    const getLines = spyOn(editor, 'getLines').mockReturnValue(lines);
+    try {
+      expect(
+        internals(renderer(editor))
+          .buildLayoutLines(20, 0, 2)
+          .map(row => row.text),
+      ).toEqual(['first', 'second']);
+    } finally {
+      getLines.mockRestore();
+    }
+  });
+
+  it('skips wrapped rows and emits only the requested window', () => {
+    const editor = makeEditor('abcdefghij\ntail', 0);
+    expect(
+      internals(renderer(editor))
+        .buildLayoutLines(4, 1, 2)
+        .map(row => row.text),
+    ).toEqual(['efgh', 'ij']);
+  });
+
+  it('preserves empty buffers and clamps offsets beyond the final row', () => {
+    const editor = makeEditor('', 0);
+    expect(
+      internals(renderer(editor))
+        .buildLayoutLines(10, 0, 2)
+        .map(row => row.text),
+    ).toEqual(['']);
+    editor.setText('first\nlast');
+    expect(
+      internals(renderer(editor))
+        .buildLayoutLines(10, 99, 2)
+        .map(row => row.text),
+    ).toEqual(['last']);
+  });
+
+  it('uses the matching range when the selection starts after line zero', () => {
+    const editor = makeEditor('zero\none\ntwo', 0);
+    const state = getEditorInternals(editor).state;
+    if (!state) throw new Error('missing editor state');
+    state.cursorLine = 0;
+    const lines = editor.render(20);
+    renderer(editor).render({
+      lines,
+      width: 20,
+      scrollOffset: 0,
+      range: {
+        ranges: [
+          { line: 1, startCol: 0, endCol: 3 },
+          { line: 2, startCol: 0, endCol: 3 },
+        ],
+      } as EditorAnchoredRange,
+      style: text => `⟦${text}⟧`,
+    });
+    expect(lines[1]).not.toContain('⟦');
+    expect(lines[2]).toContain('⟦one⟧');
+    expect(lines[3]).toContain('⟦two⟧');
+  });
 });
 
 describe('VisualHighlightRenderer overlay', () => {
