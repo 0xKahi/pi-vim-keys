@@ -1,6 +1,6 @@
 {
   "name": "@0xkahi/pi-vim-keys",
-  "version": "2.1.0",
+  "version": "2.1.1",
   "description": "Vim style input editor for Pi",
   "type": "module",
   "exports": {

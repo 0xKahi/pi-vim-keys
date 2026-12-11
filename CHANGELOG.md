@@ -1,5 +1,11 @@
 # @0xkahi/pi-vim-keys
 
+## 2.1.1
+
+### Patch Changes
+
+- d8131d5: Improve hot-path performance and reliability across visual highlight rendering, word motion, grapheme segmentation, key sequencing, config layering, mini Vim controls, and Rex paste subprocess cancellation.
+
 ## 2.1.0
 
 ### Minor Changes
