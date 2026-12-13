@@ -1,3 +1,5 @@
+import { stripVTControlCharacters } from 'node:util';
+import type { TUI } from '@earendil-works/pi-tui';
 import { REX_PASTE_TIMEOUT_MS, type RexRunResult, type RexStatusTheme, RexUtil } from './rex.util';
 
 export { REX_PASTE_TIMEOUT_MS };
@@ -41,6 +43,7 @@ export class RexModeController {
   private enabled = false;
   private disposed = false;
   private request: AbortController | undefined;
+  private separator = false;
   private frame = 0;
   private spinner: ReturnType<typeof setInterval> | undefined;
   private timeout: ReturnType<typeof setTimeout> | undefined;
@@ -106,6 +109,32 @@ export class RexModeController {
     this.options.notify('Rex paste cancelled', 'info');
   }
 
+  /** Reads the active footer's statuses (feature-detected, private API) and republishes when the leading bullet changes. */
+  syncStatusSeparator(tui: Pick<TUI, 'children'>): void {
+    if (this.disposed || (!this.enabled && !this.options.alwaysShowStatus)) return;
+    const separator = RexModeController.hasOtherStatus(tui);
+    if (separator === this.separator) return;
+    this.separator = separator;
+    this.publishStatus();
+  }
+
+  private static hasOtherStatus(tui: Pick<TUI, 'children'>): boolean {
+    try {
+      type FooterSource = { footerData?: { getExtensionStatuses?: () => unknown } };
+      const container = tui.children?.at(-1) as { children?: (FooterSource & { deps?: FooterSource })[] } | undefined;
+      const footer = container?.children?.[0];
+      // Pi stores the provider directly; pi-qol's custom footer keeps it in deps.
+      const provider = footer?.footerData ?? footer?.deps?.footerData;
+      const statuses = provider?.getExtensionStatuses?.();
+      if (!(statuses instanceof Map)) return false;
+      for (const [key, text] of statuses) {
+        if (typeof key !== 'string' || typeof text !== 'string' || key === RexUtil.STATUS_KEY) continue;
+        if (key.localeCompare(RexUtil.STATUS_KEY) < 0 && stripVTControlCharacters(text).trim()) return true;
+      }
+    } catch {}
+    return false;
+  }
+
   dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
@@ -148,6 +177,7 @@ export class RexModeController {
           pending: this.isPending(),
           frame: RexUtil.SPINNER_FRAMES[this.frame] ?? RexUtil.SPINNER_FRAMES[0],
           alwaysShowStatus,
+          separator: this.separator,
         },
         getTheme(),
       ),
