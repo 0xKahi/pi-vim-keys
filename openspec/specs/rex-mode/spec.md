@@ -189,6 +189,20 @@ Rex-mode SHALL publish a single footer status entry of the form `<state icon> �
 - **WHEN** `rexMode.alwaysShowStatus` is `false` and rex-mode is off or unavailable
 - **THEN** no rex-mode footer status is shown
 
+### Requirement: Rex-mode footer ordering and separation
+
+In Pi’s key-sorted footer, the Rex entry SHALL follow ordinary extension statuses. It SHALL start with a dim `•` and a space only when the footer exposes a preceding status with non-whitespace text after terminal styling is removed. This leading separator SHALL be independent of the pending-paste separator.
+
+#### Scenario: Another visible status appears
+
+- **WHEN** another extension displays `Ready` before the enabled Rex status
+- **THEN** the footer shows `Ready • ● 🦖 rex-mode` with a dim separator
+
+#### Scenario: No visible predecessor can be detected
+
+- **WHEN** the preceding statuses disappear, contain only whitespace or styling, or cannot be read
+- **THEN** the Rex entry starts with its state icon without a leading separator
+
 ### Requirement: Pending Rex paste spinner
 
 While a Rex paste is pending, the footer status SHALL append a dim `•` separator, then an animated spinner frame in the accent color, `pasting` in the muted color, and a dim `(esc to cancel)` hint. The spinner SHALL use Pi's working-indicator frames and interval, and SHALL stop when the pending paste ends.

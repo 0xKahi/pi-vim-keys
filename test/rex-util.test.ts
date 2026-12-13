@@ -164,4 +164,8 @@ describe('RexUtil.renderStatus', () => {
     expect(RexUtil.renderStatus(unavailable, theme)).toBeUndefined();
     expect(RexUtil.renderStatus({ ...unavailable, alwaysShowStatus: true }, theme)).toBe('<error:\uEAD0 > 🦖 <accent:rex-mode>');
   });
+
+  test('prepends a dim bullet when separator is true', () => {
+    expect(RexUtil.renderStatus({ ...state, separator: true }, theme)).toBe('<dim:•> <accent:●> 🦖 <accent:rex-mode>');
+  });
 });

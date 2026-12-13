@@ -82,6 +82,7 @@ export class VimModalEditor extends CustomEditor {
 
   override render(width: number): string[] {
     this.topHiddenLineCount = 0;
+    this.rexMode?.syncStatusSeparator(this.tui);
     const lines = super.render(width);
     this.engine.hardwareCursor.stripFakeCursor(lines);
     this.engine.renderVisualHighlight(lines, width, this.topHiddenLineCount);

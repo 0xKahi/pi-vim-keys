@@ -399,4 +399,43 @@ describe('RexModeController', () => {
     expect(setStatus).not.toHaveBeenCalled();
     expect(notify.mock.calls).toEqual([TOGGLED_ON, STARTED]);
   });
+
+  test.each(['Pi', 'pi-qol'])('separates Rex only while another visible status precedes it in %s', footer => {
+    const { controller, setStatus } = setup({ alwaysShowStatus: true });
+    const statuses = new Map([[REX_STATUS_KEY, OFF]]);
+    const footerData = { getExtensionStatuses: () => statuses };
+    const component = footer === 'Pi' ? { footerData } : { deps: { footerData } };
+    const tui = { children: [{ children: [component] }] } as unknown as Parameters<typeof controller.syncStatusSeparator>[0];
+    setStatus.mockImplementation((key, text) => {
+      if (text === undefined) statuses.delete(key);
+      else statuses.set(key, text);
+    });
+
+    controller.syncStatusSeparator(tui);
+    expect(statuses.get(REX_STATUS_KEY)).toBe(OFF);
+    statuses.set('status-demo', '🧠 codex-megamind');
+    controller.syncStatusSeparator(tui);
+    // Pi sorts by key and joins statuses with a space.
+    const line = [...statuses]
+      .sort(([a], [b]) => a.localeCompare(b))
+      .map(([, text]) => text)
+      .join(' ');
+    expect(line).toBe(`🧠 codex-megamind • ${OFF}`);
+    controller.syncStatusSeparator(tui);
+    expect(setStatus).toHaveBeenCalledTimes(2);
+
+    controller.toggle();
+    expect(statuses.get(REX_STATUS_KEY)).toBe(`• ${ON}`);
+    statuses.delete('status-demo');
+    controller.syncStatusSeparator(tui);
+    expect(statuses.get(REX_STATUS_KEY)).toBe(ON);
+    statuses.set('status-demo', '   ');
+    controller.syncStatusSeparator(tui);
+    expect(statuses.get(REX_STATUS_KEY)).toBe(ON);
+    statuses.set('status-demo', '\x1b[2m   \x1b[0m');
+    controller.syncStatusSeparator(tui);
+    expect(statuses.get(REX_STATUS_KEY)).toBe(ON);
+    controller.syncStatusSeparator({ children: [] });
+    expect(statuses.get(REX_STATUS_KEY)).toBe(ON);
+  });
 });

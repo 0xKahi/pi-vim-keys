@@ -22,6 +22,7 @@ export interface RexStatusState {
   pending: boolean;
   frame: string;
   alwaysShowStatus: boolean;
+  separator?: boolean;
 }
 
 export interface RexRunResult {
@@ -39,7 +40,8 @@ type RexExecFile = (
 export class RexUtil {
   static readonly SPINNER_FRAMES = ['⠋', '⠙', '⠹', '⠸', '⠼', '⠴', '⠦', '⠧', '⠇', '⠏'] as const;
   static readonly SPINNER_INTERVAL_MS = 80;
-  static readonly STATUS_KEY = 'pi-vim-keys.rex';
+  // Pi sorts extension statuses with localeCompare; a leading U+FFFF sorts this key last so Rex renders after other statuses.
+  static readonly STATUS_KEY = '\uffffpi-vim-keys.rex';
 
   static resolveAvailability({
     env,
@@ -70,13 +72,17 @@ export class RexUtil {
     }
   }
 
-  static renderStatus({ available, enabled, pending, frame, alwaysShowStatus }: RexStatusState, theme: RexStatusTheme): string | undefined {
+  static renderStatus(
+    { available, enabled, pending, frame, alwaysShowStatus, separator }: RexStatusState,
+    theme: RexStatusTheme,
+  ): string | undefined {
     const on = available && enabled;
     if (!on && !alwaysShowStatus) return undefined;
 
     const icon = on ? '●' : available ? '○' : ' ';
     const color = on ? 'accent' : available ? 'dim' : 'error';
-    const status = `${theme.fg(color, icon)} 🦖 ${theme.fg('accent', 'rex-mode')}`;
+    const lead = separator ? `${theme.fg('dim', '•')} ` : '';
+    const status = `${lead}${theme.fg(color, icon)} 🦖 ${theme.fg('accent', 'rex-mode')}`;
     if (!on || !pending) return status;
 
     return `${status} ${theme.fg('dim', '•')} ${theme.fg('accent', frame)} ${theme.fg('muted', 'pasting')} ${theme.fg('dim', '(esc to cancel)')}`;
