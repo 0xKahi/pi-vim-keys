@@ -55,6 +55,40 @@ function renderer(editor: Editor): VisualHighlightRenderer {
   });
 }
 
+it('maps rendered wrapped cells after scrolling, with either border and padding', () => {
+  const text = `${'0123456789'.repeat(10)}界e\u0301z`;
+  const editor = makeEditor(text, 1, 8);
+  const lines = editor.render(10);
+  const offset = (editor as unknown as { scrollOffset: number }).scrollOffset;
+  expect(offset).toBeGreaterThan(0);
+  for (const border of [true, false]) {
+    const hit = renderer(editor).render({ lines, width: 10, scrollOffset: offset, border, range: undefined, style: s => s });
+    const first = Number(border);
+    expect(hit(0, first, false)).toBeUndefined();
+    expect(hit(1, first - 1, false)).toBeUndefined();
+    const start = hit(1, first, false);
+    expect(start?.col).toBe(offset * 8);
+    expect(crayon.stripAnsi(lines[1] ?? '').trim()).toBe(text.slice(offset * 8, offset * 8 + 8));
+    const last = first + lines.length - 3;
+    expect(crayon.stripAnsi(lines.at(-2) ?? '')).toContain('界e\u0301z');
+    expect(hit(5, last, false)?.col).toBe(100);
+    expect(hit(6, last, false)?.col).toBe(100);
+    expect(hit(7, last, false)?.col).toBe(101);
+    expect(hit(8, last, false)?.col).toBe(103);
+    expect(hit(-5, -8, true)).toEqual(start);
+    expect(hit(1, last + 1, false)).toBeUndefined();
+  }
+});
+
+it('clamps captured drags to remaining rows if the buffer shrinks before lazy wrapping', () => {
+  const editor = makeEditor('first\nsecond\nthird', 0);
+  const lines = editor.render(20);
+  const hit = renderer(editor).render({ lines, width: 20, scrollOffset: 0, range: undefined, style: s => s });
+  editor.setText('first');
+  expect(hit(2, 3, true)).toEqual({ line: 0, col: 2 });
+  expect(hit(2, 3, false)).toBeUndefined();
+});
+
 const WIDTHS = [10, 20, 40, 80, 120];
 const PADDINGS = [0, 1, 2];
 

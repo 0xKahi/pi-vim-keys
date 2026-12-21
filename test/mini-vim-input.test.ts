@@ -14,6 +14,7 @@ import {
 import type { VimEngineConfig } from '../src/engine/types';
 import { MiniVimInput, type MiniVimInputOptions } from '../src/mini/mini-vim-input';
 import type { VimMode } from '../src/types';
+import { mouse } from './helpers/mouse';
 
 const selection = '\x1b[48;2;80;80;80m';
 const dim = '\x1b[2m';
@@ -42,6 +43,35 @@ function makeInput(options?: MiniVimInputOptions, hardwareCursor = false, engine
   const tui = new TuiMainScreen(terminal as unknown as ConstructorParameters<typeof TuiMainScreen>[0], hardwareCursor);
   return { input: new MiniVimInput(tui, theme, engineConfig, options), writes };
 }
+
+it('maps the visible word past the scrolled prefix and changes the full hidden line', () => {
+  const { input } = makeInput({ initialText: 'hidden alpha beta', modePrefix: true });
+  expect(stripTerminalSequences(input.render(9)[0] ?? '')).toContain('beta');
+  expect(input.handleMouse(mouse('press', 0, 0))).toBeUndefined();
+  input.handleMouse(mouse('click', 5, 0, 2));
+  expect(input.getMode()).toBe('visual');
+  input.handleInput('d');
+  expect(input.getValue()).toBe('hidden alpha ');
+  input.render(9);
+  input.handleMouse(mouse('click', 5, 0, 3));
+  expect(input.getMode()).toBe('visualLine');
+  input.handleInput('c');
+  input.handleInput('X');
+  expect(input.getValue()).toBe('X');
+});
+
+it('ignores placeholders and uses visible cells when the prefix is dropped', () => {
+  const { input } = makeInput({ placeholder: 'type here', modePrefix: true });
+  input.render(20);
+  expect(input.handleMouse(mouse('press', 3, 0))).toBeUndefined();
+  input.setValue('界e\u0301');
+  input.render(2);
+  input.handleMouse(mouse('click', 1, 0));
+  expect(input.getCursor().col).toBe(0);
+  input.render(10);
+  input.handleMouse(mouse('click', 4, 0));
+  expect(input.getCursor().col).toBe(1);
+});
 
 let originalKeybindings: ReturnType<typeof getKeybindings>;
 beforeEach(() => {

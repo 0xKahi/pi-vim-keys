@@ -37,7 +37,10 @@ describe('resolveVimConfig', () => {
   });
 
   it('uses defaults on a fresh install', () => {
-    expect(resolveVimConfig({ cwd, agentDir })).toEqual({ config: { colors: defaults.colors, normalModeRemap: escapeRemap }, errors: [] });
+    expect(resolveVimConfig({ cwd, agentDir })).toEqual({
+      config: { colors: defaults.colors, normalModeRemap: escapeRemap, mouse: true },
+      errors: [],
+    });
   });
 
   it('does not mutate shared defaults when applying sparse parsed overrides', () => {
@@ -94,7 +97,7 @@ describe('resolveVimConfig', () => {
   ])('ignores settings that do not apply to mini controls: %j', unrelated => {
     writeConfig(globalPath, { ...unrelated, colors: { insert: '#111111' }, normalModeRemap: kj });
     expect(resolveVimConfig({ cwd, agentDir })).toEqual({
-      config: { colors: { ...defaults.colors, insert: '#111111' }, normalModeRemap: kj },
+      config: { colors: { ...defaults.colors, insert: '#111111' }, normalModeRemap: kj, mouse: true },
       errors: [],
     });
   });
@@ -124,7 +127,7 @@ describe('resolveVimConfig', () => {
     writeConfig(globalPath, { colors: { normal: 'green', insert: '#111111' } });
     writeConfig(projectPath, { colors: { insert: '#222222' }, normalModeRemap: { type: 'sequence', firstKey: 'k' } });
     const { config, errors } = resolveVimConfig({ cwd, agentDir, overrides: { colors: { normal: '#333333' } } });
-    expect(config).toEqual({ colors: { ...defaults.colors, normal: '#333333' }, normalModeRemap: escapeRemap });
+    expect(config).toEqual({ colors: { ...defaults.colors, normal: '#333333' }, normalModeRemap: escapeRemap, mouse: true });
     expect(errors).toEqual([
       { path: globalPath, message: expect.stringMatching(/Invalid color format[\s\S]*colors\.normal/) },
       { path: projectPath, message: expect.stringMatching(/normalModeRemap/) },
@@ -150,9 +153,39 @@ describe('resolveVimConfig', () => {
     expect(overrides).toEqual(settings);
     writeConfig(globalPath, { colors: { normal: '#111111' } });
     expect(resolveVimConfig({ cwd, agentDir, overrides })).toEqual({
-      config: { colors: { ...defaults.colors, normal: '#111111', insert: '#00FF00' }, normalModeRemap: kj },
+      config: { colors: { ...defaults.colors, normal: '#111111', insert: '#00FF00' }, normalModeRemap: kj, mouse: true },
       errors: [],
     });
+  });
+
+  it('defaults mouse to true and keeps layers sparse', () => {
+    expect(resolveVimConfig({ cwd, agentDir }).config.mouse).toBe(true);
+    expect(MiniVimConfigSchema.parse({})).toEqual({});
+    writeConfig(globalPath, { mouse: false });
+    writeConfig(projectPath, { colors: { insert: '#222222' } });
+    expect(resolveVimConfig({ cwd, agentDir }).config.mouse).toBe(false);
+  });
+
+  it('applies mouse with project and override precedence', () => {
+    writeConfig(globalPath, { mouse: true });
+    writeConfig(projectPath, { mouse: false });
+    expect(resolveVimConfig({ cwd, agentDir }).config.mouse).toBe(false);
+    expect(resolveVimConfig({ cwd, agentDir, overrides: { mouse: true } }).config.mouse).toBe(true);
+    writeConfig(globalPath, { mouse: false });
+    writeConfig(projectPath, {});
+    expect(resolveVimConfig({ cwd, agentDir, overrides: {} }).config.mouse).toBe(false);
+  });
+
+  it('skips layers with invalid mouse values and rejects invalid overrides', () => {
+    writeConfig(globalPath, { mouse: false });
+    writeConfig(projectPath, { mouse: 'true', colors: { insert: '#222222' } });
+    const { config, errors } = resolveVimConfig({ cwd, agentDir });
+    expect(config.mouse).toBe(false);
+    expect(config.colors.insert).toBe(defaults.colors.insert);
+    expect(errors).toEqual([{ path: projectPath, message: expect.stringMatching(/mouse/) }]);
+    expect(MiniVimConfigSchema.safeParse({ mouse: 'false' }).success).toBe(false);
+    expect(MiniVimConfigSchema.parse({ mouse: false })).toEqual({ mouse: false });
+    expect(() => resolveVimConfig({ cwd, agentDir, overrides: { mouse: 'no' } as never })).toThrow();
   });
 
   it('freezes the resolved config and snapshots colors in toVimEngineConfig', () => {
@@ -164,6 +197,7 @@ describe('resolveVimConfig', () => {
     const mutable = {
       colors: { ...config.colors },
       normalModeRemap: { ...config.normalModeRemap },
+      mouse: config.mouse,
     };
     const engineConfig = toVimEngineConfig(mutable);
     mutable.colors.insert = '#999999';

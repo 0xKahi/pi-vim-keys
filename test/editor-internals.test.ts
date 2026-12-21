@@ -43,6 +43,7 @@ describe('EditorInternals matches pi-tui Editor', () => {
     const internals = getEditorInternals(editor);
 
     expect(typeof internals.lastWidth).toBe('number');
+    expect(internals.renderedVisibleLineCount).toBe(2);
     expect(internals.pastes).toBeInstanceOf(Map);
     expect(typeof internals.pasteCounter).toBe('number');
 

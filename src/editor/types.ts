@@ -50,6 +50,8 @@ export type EditorInternals = {
   // render / layout state (visual highlight)
   /** Wrap width Pi's editor last rendered with; reused so wrapping can't drift. */
   lastWidth?: number;
+  /** Text rows only, excluding borders and autocomplete. */
+  renderedVisibleLineCount?: number;
 
   // cursor bookkeeping (movement + text edit)
   preferredVisualCol?: number | null;

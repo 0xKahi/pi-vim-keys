@@ -1,5 +1,5 @@
 import type { Editor } from '@earendil-works/pi-tui';
-import { clamp, firstGrapheme, lastGraphemeStart, resetCursorMemory } from './editor-helpers';
+import { clamp, firstGrapheme, lastGraphemeStart, resetCursorMemory, SMALL_WORD_PATTERN } from './editor-helpers';
 import { type EditorHostServices, getEditorInternals } from './types';
 
 export type BasicDirection = 'left' | 'right' | 'up' | 'down';
@@ -119,7 +119,7 @@ export class MovementController {
   private findWordTarget(cursor: Position, direction: JumpDirection, opts: JumpWordOptions): Position | undefined {
     const lines = this.getLines();
     const step = direction === 'forward' ? 1 : -1;
-    const matcher = opts.includePunctuation ? /\S+/g : /[\p{L}\p{N}_]+/gu;
+    const matcher = opts.includePunctuation ? /\S+/g : SMALL_WORD_PATTERN;
 
     for (let line = cursor.line; line >= 0 && line < lines.length; line += step) {
       const text = lines[line] ?? '';
@@ -164,6 +164,11 @@ export class MovementController {
 
   private getLines(): string[] {
     return this.editor.getLines();
+  }
+
+  /** Places the cursor at a clamped position without requesting a render. */
+  moveTo(position: Position): void {
+    this.setCursor(position);
   }
 
   private setCursor(position: Position): void {

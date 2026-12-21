@@ -56,6 +56,7 @@ export const PiVimKeysConfigSchema = z.object({
   }),
   keybinds: KeybindConfigSchema.default({}),
   rexMode: z.object({ alwaysShowStatus: z.boolean().optional().default(false) }).default({ alwaysShowStatus: false }),
+  mouse: z.boolean().default(true).describe('Enable Vim mouse gestures in fullscreen editors. Set to false to keep native mouse handling.'),
 });
 export type PiVimKeysConfig = z.infer<typeof PiVimKeysConfigSchema>;
 
@@ -65,5 +66,6 @@ export const PartialPiVimKeysConfigSchema = z.object({
   normalModeRemap: NormalModeConfigSchema.optional(),
   keybinds: KeybindConfigSchema.optional(),
   rexMode: z.object({ alwaysShowStatus: z.boolean().optional() }).optional(),
+  mouse: z.boolean().optional(),
 });
 export type PartialPiVimKeysConfig = z.infer<typeof PartialPiVimKeysConfigSchema>;

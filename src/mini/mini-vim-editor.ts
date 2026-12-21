@@ -29,7 +29,7 @@ export class MiniVimEditor extends MiniVimControl {
     const bottom = lines.length - 1;
     const border = lines[bottom] ?? '';
     lines[bottom] = '─';
-    this.engine.renderVisualHighlight(lines, width, this.topHiddenLineCount);
+    this.engine.renderVisualHighlight(lines, width, this.topHiddenLineCount, this.showBorder);
     if (!this.showBorder) return lines.slice(1, bottom);
     lines[bottom] = this.showModeLabel ? this.engine.renderModeOnBorder(border, width) : border;
     return lines;

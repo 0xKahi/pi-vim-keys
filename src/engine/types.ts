@@ -6,6 +6,7 @@ import type { VimMode } from '../types';
 export type LineMode = 'multi' | 'single';
 
 export type VimEngineConfig = {
+  readonly mouse?: boolean;
   readonly toNormalModeSequence: TimeBasedSequenceOpts;
   getModeColors(mode: VimMode): string;
 };

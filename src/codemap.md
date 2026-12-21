@@ -12,7 +12,7 @@ The `src/` directory is the root of the `pi-vim-keys` extension. It wires the Pi
 - **Command runner**: [`command-runner.ts`](command-runner.ts) exports `createCommandRunner`, which checks for an extension-registered slash command at trigger time before invoking it through Pi, and reports lookup or invocation failures.
 - **Configuration**: `ConfigLoader` validates and merges global and project-level JSON configs using Zod schemas (`PiVimKeysConfigSchema`, `PartialPiVimKeysConfigSchema`, `KeybindWithLeaderKeySchema`, `VimBaseKeySequenceSchema`), then exposes normalized getters for mode colors, action keybindings, sequence options, and rex-mode settings.
 - **Mini controls**: [`mini/index.ts`](mini/index.ts) is the `./mini` package entry point. It creates embeddable editor and input controls without registering an extension. See the [mini map](mini/codemap.md).
-- **Mini config**: [`config/resolve-vim-config.ts`](config/resolve-vim-config.ts) resolves per-factory settings and reports invalid files without UI notifications. [`config/mini-vim-config.schema.ts`](config/mini-vim-config.schema.ts) limits mini config to mode colors and the insert-to-normal remap.
+- **Mini config**: [`config/resolve-vim-config.ts`](config/resolve-vim-config.ts) resolves per-factory settings and reports invalid files without UI notifications. [`config/mini-vim-config.schema.ts`](config/mini-vim-config.schema.ts) limits mini config to mode colors, the insert-to-normal remap and the optional `mouse` boolean.
 - **Shared primitives**: `constants.ts` centralizes identifiers, defaults, and regexes; `types.ts` defines the `VimMode` enum, `VimKeyId`, and `SurroundPairs` lookup tables.
 - **Child module ownership**:
   - [`editor/`](editor/codemap.md) implements low-level editing, rendering, and terminal helpers.
@@ -30,7 +30,8 @@ The `src/` directory is the root of the `pi-vim-keys` extension. It wires the Pi
 5. Before calling the engine, the shell checks the Rex pending-paste lock and intercepts alt-screen mode. The engine resolves per-mode sequences, navigation, and editing. In normal mode it checks Vim commands before `tui.input.submit` and direct configured actions.
 6. The engine manages visual anchors and updates the hardware cursor on focused mode changes. The shell restores the shape on blur and invalidates and reapplies it on refocus.
 7. `renderTopBorder` captures the hidden-row count for the engine's selection overlay. `renderBottomBorder` calls the base hook and uses the engine to style and append the current label, including shell-owned alt-screen pending keys.
-8. On `session_shutdown`, `index.ts` disposes the Rex-mode controller and calls the stored `cleanupEditor` closure, which delegates to `VimModalEditor.cleanup` to restore the hardware cursor.
+8. The main shell sends fullscreen mouse events to the engine's gesture controller unless disabled or navigating the transcript. Unhandled events (including autocomplete) fall through to Pi. Buffer replacement and cleanup reset pending gestures.
+9. On `session_shutdown`, `index.ts` disposes the Rex-mode controller and calls the stored `cleanupEditor` closure, which delegates to `VimModalEditor.cleanup` to restore the hardware cursor.
 
 ## Integration
 
@@ -38,5 +39,5 @@ The `src/` directory is the root of the `pi-vim-keys` extension. It wires the Pi
 - `index.ts` emits arbitrary extension events via `pi.events.emit` and passes the same emitter into `VimModalEditor` so external event keybindings can broadcast through the host event bus.
 - `ConfigLoader` integrates with the host filesystem via `PathUtil.findExtensionConfig` and `readFileSync`, with the host UI through `ctx.ui.notify`, and with the editor through its getter APIs.
 - `VimModalEditor` bridges Pi editor callbacks to the shared engine and handles Pi-specific side effects through the engine's action hook.
-- Controllers receive `EditorHostServices` for focus, change notification, render requests, and hardware-cursor visibility. The contained `EditorInternals` adapter retains only state/edit bookkeeping, cursor movement, segmentation, undo primitives, wrap width, and paste metadata needed for behavior; public host services replace the removed host/TUI fields.
+- Controllers receive `EditorHostServices` for focus, change notification, render requests, and hardware-cursor visibility. The contained `EditorInternals` adapter retains only state/edit bookkeeping, cursor movement, segmentation, undo primitives, wrap width, visible row count, and paste metadata needed for behavior; public host services replace the removed host/TUI fields.
 - `test/vim-modal-editor-render.test.ts` verifies border hooks, labels, scrolling, autocomplete, selection, and cursor rendering; `test/paste-undo-redo.test.ts` verifies complete paste-aware snapshots, including raw-state/fallback entries that restore buffer and cursor without inventing paste metadata.

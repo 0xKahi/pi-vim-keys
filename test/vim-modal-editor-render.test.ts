@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'bun:test';
+import { describe, expect, it, spyOn } from 'bun:test';
 import type { Theme } from '@earendil-works/pi-coding-agent';
 import {
   CURSOR_MARKER,
@@ -13,6 +13,7 @@ import {
 import { ConfigLoader } from '../src/config-loader';
 import { crayon } from '../src/utils/crayon.util';
 import { VimModalEditor } from '../src/vim-modal-editor';
+import { mouse } from './helpers/mouse';
 
 const editorTheme: EditorTheme = {
   borderColor: (text: string) => text,
@@ -58,6 +59,75 @@ function bottom(editor: VimModalEditor, width: number): string {
   return plain(lines[lines.length - 1] ?? '');
 }
 
+describe('VimModalEditor mouse', () => {
+  it('captures, focuses and renders a reverse drag that survives release and keyboard extension', () => {
+    const { editor, tui } = makeEditor('alpha beta!');
+    const render = spyOn(tui, 'requestRender');
+    editor.render(30);
+    expect(editor.handleMouse(mouse('press', 9, 1))).toMatchObject({ capture: true, focus: true });
+    editor.handleMouse(mouse('drag', 6, 1));
+    expect(render).toHaveBeenCalled();
+    editor.handleMouse(mouse('release', 6, 1));
+    expect(editor.render(30)[1]).toContain('48;2;80;80;80m');
+    expect(editor.getCursor().col).toBe(6);
+    editor.handleInput('h');
+    editor.handleInput('d');
+    expect(editor.getText()).toBe('alpha!');
+  });
+
+  it('uses the visual register for yank and change', () => {
+    const { editor } = makeEditor('alpha beta!');
+    editor.render(30);
+    editor.handleMouse(mouse('click', 7, 1, 2));
+    editor.handleInput('y');
+    editor.handleInput('$');
+    editor.handleInput('p');
+    expect(editor.getText()).toBe('alpha beta!beta');
+    editor.render(30);
+    editor.handleMouse(mouse('click', 1, 1, 2));
+    editor.handleInput('c');
+    editor.handleInput('X');
+    expect(editor.getText()).toBe('X beta!beta');
+  });
+
+  it('leaves other buttons, wheel and disabled gestures to Pi', () => {
+    const { editor } = makeEditor('alpha');
+    editor.render(30);
+    expect(editor.handleMouse({ ...mouse('press', 0, 1), button: 'right' })).toBeUndefined();
+    expect(editor.handleMouse(mouse('wheel', 0, 1))).toBeUndefined();
+    Object.defineProperty(editor.config, 'mouse', { value: false });
+    expect(editor.handleMouse(mouse('press', 1, 1))).toBeUndefined();
+    expect(editor.handleMouse(mouse('drag', 3, 1))).toBeUndefined();
+    editor.handleMouse(mouse('click', 2, 1, 2));
+    expect(editor.getCursor().col).toBe(2);
+  });
+
+  it('ignores padding without moving past the line end or invalidating replace restore', () => {
+    const { editor } = makeEditor('abc\ndef');
+    editor.setPaddingX(2);
+    editor.render(30);
+    editor.handleMouse(mouse('click', 2, 1));
+    editor.handleMouse(mouse('click', 28, 1));
+    expect(editor.getCursor()).toEqual({ line: 0, col: 0 });
+    editor.handleInput('R');
+    editor.handleMouse(mouse('click', 0, 2));
+    editor.handleInput('X');
+    editor.handleInput('\x7f');
+    expect(editor.getText()).toBe('abc\ndef');
+    expect(editor.getCursor()).toEqual({ line: 0, col: 0 });
+  });
+
+  it('drops stale presses on replacement and cleanup', () => {
+    const { editor } = makeEditor('abc');
+    for (const reset of [() => editor.setText('new'), () => editor.cleanup()]) {
+      editor.render(30);
+      editor.handleMouse(mouse('press', 0, 1));
+      reset();
+      expect(editor.handleMouse(mouse('drag', 1, 1))).toBeUndefined();
+    }
+  });
+});
+
 describe('VimModalEditor render integration', () => {
   it('renders ALT-S on the bottom border without adding rows or moving the cursor marker', () => {
     const config = new ConfigLoader();
@@ -70,6 +140,7 @@ describe('VimModalEditor render integration', () => {
     Object.setPrototypeOf(tui, TuiAltScreen.prototype);
     editor.handleInput('\x17');
     const during = editor.render(80);
+    expect(editor.handleMouse(mouse('press', 1, 1))).toBeUndefined();
     expect(during.length).toBe(before.length);
     expect(during[0]).toBe(before[0]);
     expect(plain(during.at(-1) ?? '')).toContain(' ALT-S ');
@@ -217,6 +288,10 @@ describe('VimModalEditor render integration', () => {
     await new Promise(resolve => setTimeout(resolve, 25));
     const lines = editor.render(40);
     expect(editor.isShowingAutocomplete()).toBe(true);
+    expect(editor.handleMouse(mouse('press', 1, 3))).toMatchObject({ handled: true, focus: true });
+    editor.handleMouse(mouse('release', 1, 3));
+    editor.handleMouse(mouse('click', 1, 3));
+    expect(editor.isShowingAutocomplete()).toBe(false);
     expect(lines.some(line => plain(line).includes(plain(editor.modeLabel)))).toBe(true);
     assertWidth(lines, 40);
   });

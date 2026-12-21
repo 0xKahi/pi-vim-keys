@@ -10,6 +10,7 @@ import { type MiniVimConfig, MiniVimConfigSchema } from './mini-vim-config.schem
 export type ResolvedMiniVimConfig = Readonly<{
   colors: Readonly<Record<VimMode, string>>;
   normalModeRemap: Readonly<PiVimKeysConfig['normalModeRemap']>;
+  mouse: boolean;
 }>;
 
 type ResolveVimConfigOptions = { cwd?: string; overrides?: MiniVimConfig; agentDir?: string };
@@ -19,9 +20,10 @@ export function resolveVimConfig({ cwd = process.cwd(), overrides, agentDir }: R
   config: ResolvedMiniVimConfig;
   errors: ConfigError[];
 } {
-  const config: { colors: Record<VimMode, string>; normalModeRemap: PiVimKeysConfig['normalModeRemap'] } = {
+  const config: { colors: Record<VimMode, string>; normalModeRemap: PiVimKeysConfig['normalModeRemap']; mouse: boolean } = {
     colors: { ...DEFAULT_MODE_COLORS },
     normalModeRemap: { type: 'single', key: 'escape' },
+    mouse: true,
   };
   const errors: ConfigError[] = [];
 
@@ -30,6 +32,7 @@ export function resolveVimConfig({ cwd = process.cwd(), overrides, agentDir }: R
       if (color !== undefined) config.colors[mode as VimMode] = color;
     }
     if (layer.normalModeRemap !== undefined) config.normalModeRemap = layer.normalModeRemap;
+    if (layer.mouse !== undefined) config.mouse = layer.mouse;
   }
 
   const files = [PathUtil.findExtensionConfig({ type: 'global', agentDir }), PathUtil.findExtensionConfig({ type: 'project', cwd })];
@@ -53,6 +56,7 @@ export function resolveVimConfig({ cwd = process.cwd(), overrides, agentDir }: R
     config: Object.freeze({
       colors: Object.freeze({ ...config.colors }),
       normalModeRemap: Object.freeze({ ...config.normalModeRemap }),
+      mouse: config.mouse,
     }),
     errors,
   };
@@ -65,11 +69,13 @@ export function normalModeRemapToSequence(remap: ResolvedMiniVimConfig['normalMo
 }
 
 export function toVimEngineConfig(resolved: ResolvedMiniVimConfig): {
+  readonly mouse: boolean;
   readonly toNormalModeSequence: TimeBasedSequenceOpts;
   getModeColors(mode: VimMode): string;
 } {
   const colors = { ...resolved.colors };
   return {
+    mouse: resolved.mouse,
     toNormalModeSequence: normalModeRemapToSequence(resolved.normalModeRemap),
     getModeColors: mode => colors[mode],
   };

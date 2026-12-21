@@ -1,5 +1,5 @@
 import type { Theme } from '@earendil-works/pi-coding-agent';
-import { Editor, getKeybindings, type KeyId, matchesKey, type TUI } from '@earendil-works/pi-tui';
+import { Editor, getKeybindings, type KeyId, matchesKey, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from '@earendil-works/pi-tui';
 import { getEditorInternals } from '../editor/types';
 import type { LineMode, VimEngineConfig } from '../engine/types';
 import { VimEngine } from '../engine/vim-engine';
@@ -11,6 +11,7 @@ import type { CommonOptions, MiniVimKeybindHandler } from './types';
 
 export abstract class MiniVimControl extends Editor {
   protected readonly engine: VimEngine;
+  private readonly mouseEnabled: boolean;
   private readonly trimOnSubmit: boolean;
   private readonly clearOnSubmit: boolean;
   private readonly leaderKeybinds: Map<string, MiniVimKeybindHandler>;
@@ -25,6 +26,7 @@ export abstract class MiniVimControl extends Editor {
   ) {
     super(tui, toEditorTheme(theme));
 
+    this.mouseEnabled = config.mouse ?? true;
     this.trimOnSubmit = options.submit?.trim ?? false;
     this.clearOnSubmit = options.submit?.clear ?? false;
     // Disable Editor's built-in submit, including its backslash/Enter workaround.
@@ -70,6 +72,19 @@ export abstract class MiniVimControl extends Editor {
     onModeChange = options.onModeChange;
   }
 
+  override handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+    if (this.mouseEnabled) {
+      const result = this.engine.mouse.handle(event);
+      if (result) return result;
+    }
+    return super.handleMouse(event);
+  }
+
+  override setText(text: string): void {
+    this.engine.mouse.reset();
+    super.setText(text);
+  }
+
   override handleInput(data: string): boolean {
     const mode = this.getMode();
     if (mode === 'normal' && this.engine.getPendingKey() === null) {
@@ -109,6 +124,7 @@ export abstract class MiniVimControl extends Editor {
   }
 
   dispose(): void {
+    this.engine.mouse.reset();
     this.engine.uninstallFocusHandoff();
     this.engine.hardwareCursor.restore();
   }

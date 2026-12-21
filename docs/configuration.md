@@ -146,6 +146,16 @@ The footer shows `<icon> 🦖 rex-mode`: accent `●` when on, dim `○` when of
 
 For each paste, Pi runs `rex block inspect "$REX_BLOCK" --json` to find the Rex app that owns its terminal pane, so the target follows you between machines. Set `REX_CLIENT` to a client label or ID to skip the lookup and use that client. If the owner lookup fails, Pi uses Rex’s default selection and shows any Rex error, such as an ambiguous client.
 
+### Mouse
+
+Vim mouse gestures in fullscreen editors are on by default. The boolean `mouse` follows normal merge order, so a project can override the global value. Set it to `false` to keep native mouse handling and screen selection.
+
+```json
+{
+  "mouse": false
+}
+```
+
 ### App Keybinds
 
 Maps normal-mode keys to Pi app keybindings. This supports all Pi app keybindings.

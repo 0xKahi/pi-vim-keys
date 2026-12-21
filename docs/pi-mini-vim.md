@@ -84,7 +84,7 @@ The call throws if `config` fails `MiniVimConfigSchema`. A broken user config fi
 
 ```ts
 type MiniVimFactory = {
-  readonly config: ResolvedMiniVimConfig;            // final colors + normalModeRemap
+  readonly config: ResolvedMiniVimConfig;            // final colors + normalModeRemap + mouse
   readonly configErrors: { path: string; message: string }[];
   createEditor(opts?: MiniVimEditorOptions): MiniVimEditor;
   createInput(opts?: MiniVimInputOptions): MiniVimInput;
@@ -165,6 +165,23 @@ Both controls expose:
 | `render(width): string[]` | Render rows. Pi's `CURSOR_MARKER` sits on the caret row while focused. |
 | `invalidate(): void` | Clear render caches. |
 | `dispose(): void` | Restore the terminal cursor shape. **Call it when the modal closes.** |
+
+## Fullscreen mouse forwarding
+
+Keyboard-only wrappers need no changes. For mouse support, forward Pi’s normalized events in **control-local, zero-based cells** and return the result unchanged so Pi can focus the wrapper and capture drags. For example, with a one-row header above a full-width control:
+
+```ts
+import type { TuiMouseEvent } from '@earendil-works/pi-tui';
+import type { MiniVimEditor, MiniVimInput } from '@0xkahi/pi-vim-keys/mini';
+
+function forwardMouse(control: MiniVimEditor | MiniVimInput, event: TuiMouseEvent, height: number) {
+  return control.handleMouse({ ...event, y: event.y - 1, height });
+}
+```
+
+Return `forwardMouse(control, event, height)` from the wrapper’s `handleMouse`. Use the control’s last rendered row count for `height`. For inset layouts subtract the left offset from `x` and pass the rendered width too. Keep screen coordinates unchanged. Forward captured drags and releases even outside the control, and route keyboard focus to the same control.
+
+Click moves the cursor, drag selects text, double-click selects a word and triple-click selects the logical line (the whole input, even when scrolled). Use `c` to change the selection. Set `mouse: false` to keep Pi’s screen selection and copy-on-release.
 
 ## Key handling
 
@@ -257,12 +274,13 @@ They never run `keybinds` from user or project pi-vim-keys config (Pi app action
 
 By default, mini controls follow the user's **pi-vim-keys config**, so colors and the insert-to-normal remap match their main editor with no work on your side.
 
-Only two keys apply:
+Only three keys apply:
 
 | Key | Merge rule |
 | --- | --- |
 | `colors` | Merged per mode. A layer overrides only the modes it sets. |
 | `normalModeRemap` | Replaced whole. The last layer that sets it wins. |
+| `mouse` | Boolean, default `true`. The last layer that sets it wins. Set `false` to opt out of Vim mouse gestures. |
 
 Config file keys such as `keybinds` and `rexMode` are ignored, even when valid. To add custom keybinds, pass them as a [control option](#control-options), not in `PiMiniVim.create({ config })`.
 
@@ -277,6 +295,12 @@ Later layers win:
 4. developer overrides       PiMiniVim.create({ config })
 ```
 
+To opt out, set `mouse` to `false` in a user config file, or pass it as a developer override (an override of `true` restores it over a user opt-out):
+
+```ts
+const vim = PiMiniVim.create({ tui, theme, cwd: ctx.cwd, config: { mouse: false } });
+```
+
 Example: the global config sets `kj` and a visual color, and your overrides set an insert color. The result is `kj`, the global visual color, your insert color, and default colors for the other modes.
 
 ### Fallback on bad config
@@ -284,7 +308,7 @@ Example: the global config sets `kj` and a visual color, and your overrides set 
 | Problem | Behavior |
 | --- | --- |
 | A config file is missing | Layer skipped silently. |
-| A config file has invalid JSON or invalid `colors` / `normalModeRemap` | That layer is skipped and the other layers still apply. The error is listed in `factory.configErrors` as `{ path, message }`. The library never shows a notification, so surface the errors if you want. |
+| A config file has invalid JSON or invalid `colors` / `normalModeRemap` / `mouse` | That layer is skipped and the other layers still apply. The error is listed in `factory.configErrors` as `{ path, message }`. The library never shows a notification, so surface the errors if you want. |
 | Developer `config` is invalid | `PiMiniVim.create()` throws a validation error. |
 
 ```ts
@@ -317,12 +341,13 @@ A user could then write this in your config:
 {
   "vim": {
     "colors": { "insert": "#00FF00" },
-    "normalModeRemap": { "type": "sequence", "firstKey": "k", "secondKey": "j" }
+    "normalModeRemap": { "type": "sequence", "firstKey": "k", "secondKey": "j" },
+    "mouse": false
   }
 }
 ```
 
-The schema uses the same rules as pi-vim-keys: colors are `#RRGGBB` for `normal`, `insert`, `visual`, `visualLine`, `replace` and `altScreen`, and `normalModeRemap` is `{ type: 'single', key }` or `{ type: 'sequence', firstKey, secondKey }`. Parsing keeps colors sparse, so modes you omit still inherit from the user's pi-vim-keys config.
+The schema uses the same rules as pi-vim-keys: `mouse` is an optional boolean, colors are `#RRGGBB` for `normal`, `insert`, `visual`, `visualLine`, `replace` and `altScreen`, and `normalModeRemap` is `{ type: 'single', key }` or `{ type: 'sequence', firstKey, secondKey }`. Parsing keeps colors sparse, so modes you omit still inherit from the user's pi-vim-keys config.
 
 If you don't use Zod, or your Zod version differs, validate the subtree with `MiniVimConfigSchema.safeParse(raw.vim)` and pass `result.data`.
 

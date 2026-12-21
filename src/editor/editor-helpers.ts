@@ -2,6 +2,8 @@ import type { Editor } from '@earendil-works/pi-tui';
 import type { EditorCoordinate } from './editor-compass-controller';
 import { type EditorInternals, getEditorInternals } from './types';
 
+export const SMALL_WORD_PATTERN = /[\p{L}\p{N}_]+/gu;
+
 const fallbackSegmenter = new Intl.Segmenter(undefined, { granularity: 'grapheme' });
 
 export function segmentGraphemes(editor: Editor, text: string): Iterable<Intl.SegmentData> {

@@ -529,6 +529,11 @@
           "type": "boolean"
         }
       }
+    },
+    "mouse": {
+      "default": true,
+      "description": "Enable Vim mouse gestures in fullscreen editors. Set to false to keep native mouse handling.",
+      "type": "boolean"
     }
   }
 }

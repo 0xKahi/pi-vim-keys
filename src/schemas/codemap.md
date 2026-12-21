@@ -45,7 +45,8 @@ This file composes the previous layers into the user-facing config object:
 - `NormalModeConfigSchema` is the union of those two shapes.
 - `KeybindConfigSchema` is a `z.partialRecord(VimKeybindSchema, CombinedKeybindSchema)`, meaning each key is a valid Vim keybind and each value is a built-in editor action, application action, external extension event, or extension-registered slash command. The record defaults to `{}`.
 - `rexMode.alwaysShowStatus` is a boolean, defaulting to `false`; when `true`, the footer also shows Rex-mode status when off or unavailable.
-- `PiVimKeysConfigSchema` is the full, default-populated configuration schema with `$schema`, `colors`, `normalModeRemap`, `keybinds`, and `rexMode` fields.
+- `PiVimKeysConfigSchema` is the full, default-populated configuration schema with `$schema`, `colors`, `normalModeRemap`, `mouse`, `keybinds`, and `rexMode` fields.
+- `mouse` defaults to `true` in the full schema. Partial layers and the exported mini override schema keep it optional so an omitted setting never overrides an explicit `false`.
 - `PartialPiVimKeysConfigSchema` is an optional variant of the same shape used when loading raw config files before merging with defaults.
 
 Exported types (`PiVimKeysConfig`, `PartialPiVimKeysConfig`, `CombinedKeybindId`, `VimBaseKey`, etc.) are inferred directly from their schema objects so the TypeScript contract stays synchronized with runtime validation.
