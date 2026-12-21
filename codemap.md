@@ -2,7 +2,7 @@
 
 ## Project Responsibility
 
-`@0xkahi/pi-vim-keys` is a Pi extension that replaces the host editor component with a Vim-style modal editor. It provides normal, insert, visual, visual-line, and alt-screen transcript-navigation modes; Vim movement/edit commands; configurable insert-to-normal sequences; leader-key application commands; visual selection rendering; and mode-aware terminal cursor behavior.
+`@0xkahi/pi-vim-keys` is a Pi extension that replaces the host editor component with a Vim-style modal editor. It provides normal, insert, visual, visual-line, and alt-screen transcript-navigation modes; Vim movement/edit commands; configurable insert-to-normal sequences; leader-key application commands; visual selection rendering; fullscreen mouse gestures; and mode-aware terminal cursor behavior.
 
 The repository's core responsibility is to bridge Pi's extension lifecycle and TUI editor APIs with a typed modal-editing layer. Runtime code lives under `src/`, generated/user-facing configuration artifacts live under `assets/`, and development-time schema generation lives under `scripts/`.
 
@@ -13,6 +13,7 @@ The repository's core responsibility is to bridge Pi's extension lifecycle and T
 | `src/index.ts` | Extension entry point. Registers `session_start` / `session_shutdown`, initializes `ConfigLoader` and a session-scoped `RexModeController`, installs the `VimModalEditor` factory with `ctx.ui.setEditorComponent`, and restores editor resources on shutdown. |
 | `src/mini/index.ts` (`./mini`) | Side-effect-free `PiMiniVim` factory and config schema for extensions that embed Vim controls. |
 | `src/vim-modal-editor.ts` | Main editor shell. Extends Pi's `CustomEditor`, delegates Vim behavior to the shared engine, and owns Rex paste, alt-screen, and app/extension actions. |
+| `src/editor/mouse-controller.ts` | Per-control fullscreen mouse capture and gesture dispatch using hit testing from the last render. |
 | `src/editor/alt-screen-controller.ts` | Fullscreen transcript adapter: public `TuiAltScreen` scrolling plus feature-detected private APIs for half-page sizing and search. |
 | `src/config-loader.ts` | Runtime configuration pipeline. Loads global/project extension config files, validates and merges them with Zod schemas, then exposes normalized getters for colors, remaps, keybindings, and rex-mode settings. |
 | `package.json` | Package manifest, Pi extension declaration (`pi.extensions: ["./src/index.ts"]`), npm publish whitelist, dependency list, and development scripts (`lint`, `type-check`, `test`, `buildSchema`). |
@@ -46,7 +47,8 @@ The repository's core responsibility is to bridge Pi's extension lifecycle and T
 5. `VimModalEditor.handleInput` forwards a pending Rex bracketed paste to the base editor without changing modes; otherwise it routes raw input to the current mode handler. Each handler first asks its mode-specific `KeySequencer` to resolve pending/completed chord state, then dispatches movement, editing, visual selection, app-command, or fallback insert behavior.
 6. Editor operations are delegated to controllers in `src/editor/`: movement updates cursor internals, text edits transact buffer/undo/register state, visual compass produces anchored ranges, and visual highlighting overlays selection styling onto Pi's rendered rows. `AltScreenController` adapts fullscreen transcript navigation and search for alt-screen mode, entered only from normal mode via a `keybinds` target of `pi.vimKeys.altScreenMode`, with no default binding.
 7. Pi renders the base editor first. The extension then strips fake-cursor styling when hardware cursor mode is active, overlays visual selection using the hidden-line count captured by the `renderTopBorder` hook, and composes the mode/pending-key label inside the `renderBottomBorder` override (calling `super` so Pi's border color and scroll indicators survive). Alt-screen mode shows `ALT-S` in the bottom border using configurable `colors.altScreen` (default `#ED7892`), while retaining the normal block cursor shape.
-8. On `session_shutdown`, the extension disposes the Rex-mode controller and calls `VimModalEditor.cleanup()` through the stored closure to restore terminal cursor state.
+8. Fullscreen left clicks move the active cursor, drags start character selections, and double/triple clicks select words/logical lines. The main editor and mini controls share the same Vim visual operations, including `c` to change a selection. Set `mouse: false` for native handling.
+9. On `session_shutdown`, the extension disposes the Rex-mode controller and calls `VimModalEditor.cleanup()` through the stored closure to restore terminal cursor state.
 
 ## Build and Configuration Flow
 

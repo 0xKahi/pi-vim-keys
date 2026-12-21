@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { Editor, type EditorTheme, getKeybindings, KeybindingsManager, setKeybindings, TUI_KEYBINDINGS, TuiMainScreen } from '@earendil-works/pi-tui';
 import { normalModeRemapToSequence, type ResolvedMiniVimConfig } from '../src/config/resolve-vim-config';
+import { getEditorInternals } from '../src/editor/types';
 import type { LineMode, VimEngineHost } from '../src/engine/types';
 import { VimEngine } from '../src/engine/vim-engine';
 
@@ -434,5 +435,185 @@ describe('VimEngine single-line policy', () => {
     editor.setText('');
     expect(engine.handleInput('p')).toBe(true);
     expect(editor.getLines()).toEqual(['abc def']);
+  });
+});
+
+it('changes keyboard-selected lines without joining neighboring lines', () => {
+  const { engine, editor } = makeEngine({ text: 'one\ntwo\nthree\nfour' });
+  for (const key of ['g', 'g', 'j', 'V', 'j', 'c', 'X']) engine.handleInput(key);
+  expect(engine.getMode()).toBe('insert');
+  expect(editor.getText()).toBe('one\nX\nfour');
+});
+
+describe('VimEngine mouse selection operations', () => {
+  const range = (engine: VimEngine) => {
+    const r = engine.getVisualSelectionRange();
+    return r && { type: r.type, start: r.start, end: r.end, cursor: r.cursor };
+  };
+
+  it.each(['normal', 'insert', 'replace'] as const)('places the cursor in %s mode without changing mode or text', mode => {
+    const { engine, snapshot } = makeEngine({ text: 'abc\ndef' });
+    if (mode === 'insert') engine.handleInput('i');
+    if (mode === 'replace') engine.handleInput('R');
+    expect(engine.mousePlace({ line: 1, col: 1 })).toBe(true);
+    expect(snapshot()).toMatchObject({ text: 'abc\ndef', cursor: { line: 1, col: 1 }, mode });
+  });
+
+  it('clamps past-end clicks to the last character except in insert and replace', () => {
+    const { engine, editor } = makeEngine({ text: 'abc' });
+    engine.mousePlace({ line: 0, col: 3 });
+    expect(editor.getCursor()).toEqual({ line: 0, col: 2 });
+    engine.handleInput('i');
+    engine.mousePlace({ line: 0, col: 3 });
+    expect(editor.getCursor()).toEqual({ line: 0, col: 3 });
+  });
+
+  it('places on empty lines and clamps out-of-range lines', () => {
+    const { engine, editor } = makeEngine({ text: 'abc\n\ndef' });
+    engine.mousePlace({ line: 1, col: 5 });
+    expect(editor.getCursor()).toEqual({ line: 1, col: 0 });
+    engine.mousePlace({ line: 9, col: 0 });
+    expect(editor.getCursor()).toEqual({ line: 2, col: 0 });
+  });
+
+  it('keeps the anchor and mode when clicking across it in visual modes', () => {
+    const { engine, snapshot } = makeEngine({ text: 'abcdef' });
+    engine.mousePlace({ line: 0, col: 3 });
+    engine.handleInput('v');
+    engine.mousePlace({ line: 0, col: 1 });
+    expect(snapshot().mode).toBe('visual');
+    expect(range(engine)).toMatchObject({ start: { line: 0, col: 1 }, end: { line: 0, col: 4 }, cursor: { line: 0, col: 1 } });
+  });
+
+  it('keeps line anchors across lines in visual-line mode', () => {
+    const { engine, snapshot } = makeEngine({ text: 'a\nb\nc' });
+    engine.mousePlace({ line: 1, col: 0 });
+    engine.handleInput('V');
+    engine.mousePlace({ line: 0, col: 0 });
+    expect(snapshot().mode).toBe('visualLine');
+    expect(range(engine)).toMatchObject({ type: 'line', start: { line: 0, col: 0 }, end: { line: 1, col: 1 } });
+  });
+
+  it('clears pending chords on every mouse operation', () => {
+    const { engine, editor } = makeEngine({ text: 'abc\ndef' });
+    for (const op of [
+      () => engine.mousePlace({ line: 1, col: 0 }),
+      () => engine.mouseSelect({ line: 0, col: 0 }, { line: 0, col: 1 }),
+      () => engine.mouseWord({ line: 0, col: 0 }),
+      () => engine.mouseLine({ line: 0, col: 0 }),
+    ]) {
+      engine.setMode('normal');
+      engine.handleInput('d');
+      expect(engine.getPendingKey()).not.toBeNull();
+      op();
+      expect(engine.getPendingKey()).toBeNull();
+      expect(editor.getText()).toBe('abc\ndef');
+    }
+  });
+
+  it.each(['normal', 'insert', 'replace', 'visual', 'visualLine'] as const)('mouseSelect starts a fresh visual range from %s mode', from => {
+    const { engine, snapshot } = makeEngine({ text: 'hello world' });
+    if (from === 'insert') engine.handleInput('i');
+    if (from === 'replace') engine.handleInput('R');
+    if (from === 'visual') engine.handleInput('v');
+    if (from === 'visualLine') engine.handleInput('V');
+    engine.mouseSelect({ line: 0, col: 2 }, { line: 0, col: 4 });
+    expect(snapshot()).toMatchObject({ mode: 'visual', cursor: { line: 0, col: 4 } });
+    expect(range(engine)).toMatchObject({ type: 'cursor', start: { line: 0, col: 2 }, end: { line: 0, col: 5 } });
+  });
+
+  it('reverse drag from visual-line selects only the word and d deletes it', () => {
+    const { engine, editor, snapshot } = makeEngine({ text: 'one two three' });
+    engine.handleInput('V');
+    engine.mouseSelect({ line: 0, col: 6 }, { line: 0, col: 4 });
+    expect(snapshot()).toMatchObject({ mode: 'visual', cursor: { line: 0, col: 4 } });
+    engine.handleInput('d');
+    expect(editor.getText()).toBe('one  three');
+  });
+
+  it('mouseSelect clamps trailing positions and works across lines', () => {
+    const { engine } = makeEngine({ text: 'ab\n\ncd' });
+    engine.mouseSelect({ line: 0, col: 1 }, { line: 2, col: 9 });
+    expect(range(engine)).toMatchObject({ start: { line: 0, col: 1 }, end: { line: 2, col: 2 }, cursor: { line: 2, col: 1 } });
+  });
+
+  it('mouseWord selects word runs and keeps keyboard extension', () => {
+    const { engine, editor, snapshot } = makeEngine({ text: 'alpha beta!' });
+    engine.mouseWord({ line: 0, col: 8 });
+    expect(snapshot()).toMatchObject({ mode: 'visual', cursor: { line: 0, col: 9 } });
+    expect(range(engine)).toMatchObject({ start: { line: 0, col: 6 }, end: { line: 0, col: 10 } });
+    engine.handleInput('l');
+    expect(range(engine)).toMatchObject({ start: { line: 0, col: 6 }, end: { line: 0, col: 11 } });
+    engine.handleInput('d');
+    expect(editor.getText()).toBe('alpha ');
+  });
+
+  it('mouseWord selects one grapheme for punctuation, whitespace and empty lines, and handles underscores and unicode', () => {
+    const { engine } = makeEngine({ text: 'a_b  é9!\n' });
+    engine.mouseWord({ line: 0, col: 1 });
+    expect(range(engine)).toMatchObject({ start: { line: 0, col: 0 }, end: { line: 0, col: 3 } });
+    engine.mouseWord({ line: 0, col: 4 });
+    expect(range(engine)).toMatchObject({ start: { line: 0, col: 4 }, end: { line: 0, col: 5 } });
+    engine.mouseWord({ line: 0, col: 5 });
+    expect(range(engine)).toMatchObject({ start: { line: 0, col: 5 }, end: { line: 0, col: 7 } });
+    engine.mouseWord({ line: 0, col: 7 });
+    expect(range(engine)).toMatchObject({ start: { line: 0, col: 7 }, end: { line: 0, col: 8 } });
+    engine.mouseWord({ line: 1, col: 0 });
+    expect(range(engine)).toMatchObject({ start: { line: 1, col: 0 }, end: { line: 1, col: 0 } });
+  });
+
+  it('mouseWord replaces a prior line selection', () => {
+    const { engine, snapshot } = makeEngine({ text: 'one two' });
+    engine.handleInput('V');
+    engine.mouseWord({ line: 0, col: 5 });
+    expect(snapshot().mode).toBe('visual');
+    expect(range(engine)).toMatchObject({ type: 'cursor', start: { line: 0, col: 4 }, end: { line: 0, col: 7 } });
+  });
+
+  it('mouseLine selects the whole logical line in visual-line mode and replaces prior selection', () => {
+    const { engine, editor, snapshot } = makeEngine({ text: 'one\ntwo\nthree' });
+    engine.handleInput('v');
+    engine.mouseLine({ line: 1, col: 1 });
+    expect(snapshot().mode).toBe('visualLine');
+    expect(range(engine)).toMatchObject({ type: 'line', start: { line: 1, col: 0 }, end: { line: 1, col: 3 } });
+    engine.handleInput('j');
+    expect(range(engine)).toMatchObject({ start: { line: 1, col: 0 }, end: { line: 2, col: 5 } });
+    engine.mouseLine({ line: 0, col: 0 });
+    engine.handleInput('d');
+    expect(editor.getLines()).toEqual(['two', 'three']);
+  });
+
+  it('selection operations do not edit text or add undo history', () => {
+    const { engine, editor } = makeEngine({ text: 'abc def' });
+    const internals = getEditorInternals(editor);
+    const push = mock(() => {});
+    internals.pushUndoSnapshot = push;
+    engine.mousePlace({ line: 0, col: 2 });
+    engine.mouseSelect({ line: 0, col: 0 }, { line: 0, col: 2 });
+    engine.mouseWord({ line: 0, col: 5 });
+    engine.mouseLine({ line: 0, col: 5 });
+    expect(push).not.toHaveBeenCalled();
+    expect(editor.getText()).toBe('abc def');
+  });
+
+  it('restarts the replace session at the clicked position', () => {
+    const { engine, editor } = makeEngine({ text: 'abc\ndef' });
+    engine.handleInput('R');
+    engine.mousePlace({ line: 1, col: 1 });
+    engine.handleInput('X');
+    expect(editor.getLines()).toEqual(['abc', 'dXf']);
+    engine.handleInput('\x7f');
+    expect(editor.getLines()).toEqual(['abc', 'def']);
+    expect(editor.getCursor()).toEqual({ line: 1, col: 1 });
+  });
+
+  it('is a no-op in alt-screen mode', () => {
+    const { engine } = makeEngine({ text: 'abc' });
+    engine.setMode('altScreen');
+    expect(engine.mousePlace({ line: 0, col: 1 })).toBe(false);
+    expect(engine.mouseSelect({ line: 0, col: 0 }, { line: 0, col: 1 })).toBe(false);
+    expect(engine.mouseWord({ line: 0, col: 1 })).toBe(false);
+    expect(engine.mouseLine({ line: 0, col: 1 })).toBe(false);
+    expect(engine.getMode()).toBe('altScreen');
   });
 });

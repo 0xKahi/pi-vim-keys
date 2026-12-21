@@ -1,6 +1,7 @@
 import type { Theme } from '@earendil-works/pi-coding-agent';
 import { CURSOR_MARKER, renderFakeCursor, sliceByColumn, type TUI, truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
 import type { EditorRange } from '../editor/editor-compass-controller';
+import { cellOffset } from '../editor/mouse-controller';
 import { getEditorInternals } from '../editor/types';
 import type { VimEngineConfig } from '../engine/types';
 import type { VimMode } from '../types';
@@ -122,7 +123,7 @@ export class MiniVimInput extends MiniVimControl {
     const prefixWidth = visibleWidth(prefix);
     // Drop the prefix rather than the caret when there is no room for both.
     if (prefixWidth === 0 || width <= prefixWidth) return [this.renderValue(width)];
-    return [prefix + this.renderValue(width - prefixWidth)];
+    return [prefix + this.renderValue(width - prefixWidth, prefixWidth)];
   }
 
   private renderModePrefix(): string {
@@ -136,7 +137,8 @@ export class MiniVimInput extends MiniVimControl {
     return prefix;
   }
 
-  private renderValue(width: number): string {
+  private renderValue(width: number, prefixWidth = 0): string {
+    this.engine.mouse.hitTest = undefined;
     const value = this.getValue();
     if (!value && this.placeholder) {
       const text = truncateToWidth(this.placeholder, width, '');
@@ -162,9 +164,16 @@ export class MiniVimInput extends MiniVimControl {
     const left = sliceByColumn(before, caretCol - leftBudget, leftBudget, true);
     const rightStart = cursor + current.length;
     const right = truncateToWidth(value.slice(rightStart), width - caretWidth - visibleWidth(left), '');
+    const start = cursor - left.length;
+    const visible = left + current + right;
+    this.engine.mouse.hitTest = (x, y, captured) => {
+      if (!captured && (y !== 0 || x < prefixWidth || x >= prefixWidth + width)) return;
+      const offset = cellOffset(this, visible, Math.max(0, x - prefixWidth), start + visible.length === value.length);
+      return { line: 0, col: start + offset };
+    };
     const selected = this.engine.getVisualSelectionRange()?.ranges[0];
     const row =
-      this.styleSelection(left, cursor - left.length, selected) +
+      this.styleSelection(left, start, selected) +
       this.renderCaret(this.styleSelection(displayCaret, cursor, selected)) +
       this.styleSelection(right, rightStart, selected);
     return this.pad(row, width);

@@ -1,5 +1,5 @@
 import { CustomEditor, type KeybindingsManager, type Theme } from '@earendil-works/pi-coding-agent';
-import { type EditorTheme, getKeybindings, matchesKey, type TUI } from '@earendil-works/pi-tui';
+import { type EditorTheme, getKeybindings, matchesKey, type TUI, type TuiMouseEvent, type TuiMouseEventResult } from '@earendil-works/pi-tui';
 import type { ConfigLoader } from './config-loader';
 import { DEFAULT_KEY_TIMEOUT, DEFAULT_LEADER_KEY } from './constants';
 import { AltScreenController } from './editor/alt-screen-controller';
@@ -70,12 +70,27 @@ export class VimModalEditor extends CustomEditor {
   private setMode(mode: VimMode): void {
     const previous = this.engine.getMode();
     if (previous !== mode && (previous === 'altScreen' || mode === 'altScreen')) {
+      this.engine.mouse.reset();
       this.altScreenSequence = this.createAltScreenSequence();
     }
     this.engine.setMode(mode);
   }
 
+  override handleMouse(event: TuiMouseEvent): TuiMouseEventResult | undefined {
+    if (this.config.mouse && this.engine.getMode() !== 'altScreen') {
+      const result = this.engine.mouse.handle(event);
+      if (result) return result;
+    }
+    return super.handleMouse(event);
+  }
+
+  override setText(text: string): void {
+    this.engine.mouse.reset();
+    super.setText(text);
+  }
+
   cleanup(): void {
+    this.engine.mouse.reset();
     this.engine.uninstallFocusHandoff();
     this.engine.hardwareCursor.restore();
   }

@@ -6,6 +6,7 @@ import * as mini from '@0xkahi/pi-vim-keys/mini';
 import type { Theme } from '@earendil-works/pi-coding-agent';
 import { getKeybindings, KeybindingsManager, setKeybindings, TUI_KEYBINDINGS, TuiMainScreen } from '@earendil-works/pi-tui';
 import { crayon } from '../src/utils/crayon.util';
+import { mouse } from './helpers/mouse';
 
 const { PiMiniVim, MiniVimConfigSchema, VimKeybindSchema } = mini;
 const theme = {
@@ -45,6 +46,46 @@ function context() {
   const tui = new TuiMainScreen(terminal as unknown as ConstructorParameters<typeof TuiMainScreen>[0], false);
   return { tui, theme, cwd };
 }
+
+it.each([true, false])('forwards local gestures and capture for both mini controls (border %s)', border => {
+  writeFileSync(projectPath, JSON.stringify({ mouse: false }));
+  const factory = PiMiniVim.create({ ...context(), config: { mouse: true } });
+  const modes: mini.VimMode[] = [];
+  const options = { initialText: 'alpha beta', onModeChange: (mode: mini.VimMode) => modes.push(mode) };
+  const editor = factory.createEditor({ ...options, border });
+  for (const control of [editor, factory.createInput(options)]) {
+    const height = control.render(30).length;
+    const row = control === editor && border ? 1 : 0;
+    const wrapper = {
+      handleMouse(event: ReturnType<typeof mouse>) {
+        return control.handleMouse({ ...event, y: event.y - 1, height });
+      },
+      handleInput(key: string) {
+        return control.handleInput(key);
+      },
+    };
+    if (row) expect(wrapper.handleMouse(mouse('press', 0, 1))).toBeUndefined();
+    expect(wrapper.handleMouse(mouse('press', 9, row + 1))).toMatchObject({ focus: true, capture: true });
+    wrapper.handleMouse(mouse('drag', 6, row + 1));
+    wrapper.handleMouse(mouse('release', 6, row + 1));
+    expect(modes.at(-1)).toBe('visual');
+    wrapper.handleInput('d');
+    expect(control.getText()).toBe('alpha ');
+    expect(modes.at(-1)).toBe('normal');
+    control.render(30);
+    wrapper.handleMouse(mouse('press', 0, row + 1));
+    control.dispose();
+    expect(wrapper.handleMouse(mouse('drag', 2, row + 1))).toBeUndefined();
+  }
+  const disabled = PiMiniVim.create(context());
+  for (const control of [disabled.createEditor({ border: false }), disabled.createInput()]) {
+    control.render(30);
+    expect(control.handleMouse(mouse('press', 0, 0))).toBeUndefined();
+    control.handleInput('i');
+    control.handleInput('z');
+    expect(control.getText()).toBe('z');
+  }
+});
 
 function coloredLabel(label: string, color: string) {
   return crayon.reverseVideo(crayon.colorize(label, { fg: color }));
@@ -114,4 +155,13 @@ it('validates keybinds through the exported schema', () => {
   expect(VimKeybindSchema.safeParse('ctrl+k').success).toBe(true);
   expect(VimKeybindSchema.safeParse('gg').success).toBe(false);
   expect(VimKeybindSchema.safeParse('<leader>').success).toBe(false);
+});
+
+it('lets factory overrides restore mouse over project opt-out and ignores app settings', () => {
+  writeFileSync(projectPath, JSON.stringify({ mouse: false, keybinds: { '<leader>m': 'app.model.select' }, rexMode: { alwaysShowStatus: true } }));
+  expect(PiMiniVim.create(context()).config.mouse).toBe(false);
+  const factory = PiMiniVim.create({ ...context(), config: MiniVimConfigSchema.parse({ mouse: true }) });
+  expect(factory.config.mouse).toBe(true);
+  expect(factory.configErrors).toEqual([]);
+  expect(Object.keys(factory.config).sort()).toEqual(['colors', 'mouse', 'normalModeRemap']);
 });

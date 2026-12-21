@@ -70,6 +70,7 @@ Examples: `fa` extends the selection forward to the next `a`; `F,` extends it ba
 | Key | Description |
 | --- | --- |
 | `x` | Delete the selected text/lines and return to normal mode |
+| `c` | Remove the selection and enter insert mode at its start |
 | `d` | Delete the selected text/lines and return to normal mode |
 | `y` | Yank/copy the selected text/lines and return to normal mode |
 | `p` | Replace the selected text/lines with the current register and return to normal mode |

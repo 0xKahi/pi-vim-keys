@@ -21,6 +21,7 @@ import { MiniVimEditor, type MiniVimEditorOptions } from '../src/mini/mini-vim-e
 import type { VimMode } from '../src/types';
 import { crayon } from '../src/utils/crayon.util';
 import { PathUtil } from '../src/utils/path.util';
+import { mouse } from './helpers/mouse';
 
 const selectionBackground = '\x1b[48;2;80;80;80m';
 const theme = {
@@ -48,6 +49,21 @@ function makeEditor(options?: MiniVimEditorOptions, hardwareCursor = false, engi
   const tui = new TuiMainScreen(terminal as unknown as ConstructorParameters<typeof TuiMainScreen>[0], hardwareCursor);
   return { editor: new MiniVimEditor(tui, theme, engineConfig, options), writes };
 }
+
+it('does not reinterpret borderless padding or rows below the editor as native clicks', () => {
+  const { editor } = makeEditor({ initialText: 'first\nsecond', border: false, paddingX: 2 });
+  editor.render(30);
+  editor.handleMouse(mouse('click', 4, 1));
+  expect(editor.getCursor()).toEqual({ line: 1, col: 2 });
+  for (const [x, y] of [
+    [0, 1],
+    [29, 1],
+    [3, 2],
+  ] as const) {
+    editor.handleMouse(mouse('click', x, y));
+    expect(editor.getCursor()).toEqual({ line: 1, col: 2 });
+  }
+});
 
 let originalKeybindings: ReturnType<typeof getKeybindings>;
 beforeEach(() => {

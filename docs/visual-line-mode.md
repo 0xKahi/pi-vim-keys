@@ -70,6 +70,7 @@ Even when character movement changes the cursor column, visual line mode still s
 | Key | Description |
 | --- | --- |
 | `x` | Delete the selected lines and return to normal mode |
+| `c` | Replace the selected lines with one empty line and enter insert mode |
 | `d` | Delete the selected lines and return to normal mode |
 | `y` | Yank/copy the selected lines and return to normal mode |
 | `p` | Replace the selected lines with the current register and return to normal mode |

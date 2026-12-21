@@ -95,6 +95,30 @@ describe('ConfigLoader rex-mode config', () => {
   });
 });
 
+describe('ConfigLoader mouse config', () => {
+  it('defaults to true when missing from layers', () => {
+    expect(new ConfigLoader().mouse).toBe(true);
+    expect(loadLayers({}, {}).mouse).toBe(true);
+  });
+
+  it('keeps an explicit false through a layer that omits it', () => {
+    expect(loadLayers({ mouse: false }, {}).mouse).toBe(false);
+  });
+
+  it('lets the project override the global value', () => {
+    expect(loadLayers({ mouse: true }, { mouse: false }).mouse).toBe(false);
+    expect(loadLayers({ mouse: false }, { mouse: true }).mouse).toBe(true);
+  });
+
+  it('rejects non-boolean values', () => {
+    const { loader, globalPath } = prepareLayers('{"mouse":"false"}', '{}');
+    const result = loader.initializeConfig(ctx);
+    expect(result.success).toBe(false);
+    expect(result.error).toContain(globalPath);
+    expect(loader.mouse).toBe(true);
+  });
+});
+
 describe('ConfigLoader editor keybindings', () => {
   it('has no default bindings or injected leader sequences', () => {
     const loader = new ConfigLoader();

@@ -70,6 +70,10 @@ export class ConfigLoader {
     return this.config.rexMode;
   }
 
+  get mouse(): boolean {
+    return this.config.mouse;
+  }
+
   getActionKeybindingForKey({ key, leaderKey }: { key: string; leaderKey: boolean }): ActionBinding | undefined {
     if (leaderKey) {
       return this.leaderKeyToAppKeybindingMap.get(key);

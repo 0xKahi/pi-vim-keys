@@ -54,6 +54,23 @@ Example:
 }
 ```
 
+## Fullscreen mouse gestures
+
+**Left-drag in editable text now selects for Vim instead of Pi’s screen selection and copy-on-release.** Regular terminal selection is unchanged outside fullscreen.
+
+- Click to move the cursor without changing mode. In visual modes the anchor stays put.
+- Drag to start a new character selection in either direction.
+- Double-click to select a word.
+- Triple-click to select the entire logical line, including wrapped rows.
+
+Continue with keyboard motions, `y` to yank, `d` to delete, or `c` to change the selection. To restore native fullscreen mouse handling, set:
+
+```json
+{
+  "mouse": false
+}
+```
+
 ## Pi Mini Vim Engine
 
 Use pi-vim-keys' Vim engine in your own Pi extensions' custom modal inputs and editors.

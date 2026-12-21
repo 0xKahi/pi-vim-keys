@@ -1,6 +1,8 @@
 import { getKeybindings, parseKey, truncateToWidth, visibleWidth } from '@earendil-works/pi-tui';
-import { EditorCompassController } from '../editor/editor-compass-controller';
+import { EditorCompassController, type EditorCoordinate } from '../editor/editor-compass-controller';
+import { clamp, lastGraphemeStart, SMALL_WORD_PATTERN, segmentGraphemes } from '../editor/editor-helpers';
 import { HardwareCursorController } from '../editor/hardware-cursor-controller';
+import { MouseController } from '../editor/mouse-controller';
 import { MovementController } from '../editor/movement-controller';
 import { TextEditController } from '../editor/text-edit-controller';
 import { getEditorInternals } from '../editor/types';
@@ -42,12 +44,17 @@ export class VimEngine {
   private readonly compass: EditorCompassController;
   private readonly visualHighlight: VisualHighlightRenderer;
   readonly hardwareCursor: HardwareCursorController;
+  readonly mouse: MouseController;
   private focusHandoffInstalled = false;
   private replaceSession: ReplaceSession | null = null;
   private lastCharSearch: { leader: CharSearchLeaderKey; char: string } | null = null;
 
   constructor(private readonly host: VimEngineHost) {
     const { editor, tui } = host;
+    // Pi assumes a top border and moves the cursor on any click in rows 1..N,
+    // including padding. Keep rejected hits on those rows out of its fallback.
+    const layout = getEditorInternals(editor);
+    this.mouse = new MouseController(this, y => y > 0 && y <= (layout.renderedVisibleLineCount ?? 0));
     this.movement = new MovementController(editor, host);
     this.textEdit = new TextEditController(editor, host, { lineMode: host.lineMode });
     this.compass = new EditorCompassController(editor);
@@ -170,12 +177,91 @@ export class VimEngine {
     return this.movement.move('left');
   }
 
-  renderVisualHighlight(lines: string[], width: number, scrollOffset: number): void {
-    if (!isVisualMode(this.mode)) return;
-    this.visualHighlight.render({
+  /** Single click: moves the cursor in the current mode; visual modes keep their anchor. */
+  mousePlace(position: EditorCoordinate): boolean {
+    if (this.mode === 'altScreen') return false;
+    this.resetPendingSequences();
+    this.placeCursor(this.normalizeMousePosition(position));
+    this.host.requestRender();
+    return true;
+  }
+
+  /** Fresh drag: starts a character-wise visual range anchored at `anchor` with the active end at `end`. */
+  mouseSelect(anchor: EditorCoordinate, end: EditorCoordinate): boolean {
+    if (this.mode === 'altScreen') return false;
+    this.resetPendingSequences();
+    return this.selectCharacters(this.normalizeMousePosition(anchor, true), this.normalizeMousePosition(end, true));
+  }
+
+  /** Double click: selects the small word (or single grapheme) at `position` in visual mode. */
+  mouseWord(position: EditorCoordinate): boolean {
+    if (this.mode === 'altScreen') return false;
+    this.resetPendingSequences();
+    const hit = this.normalizeMousePosition(position, true);
+    const text = this.host.editor.getLines()[hit.line] ?? '';
+    let start = hit.col;
+    let last = hit.col;
+    for (const match of text.matchAll(SMALL_WORD_PATTERN)) {
+      if (hit.col >= match.index && hit.col < match.index + match[0].length) {
+        start = match.index;
+        last = match.index + lastGraphemeStart(this.host.editor, match[0]);
+        break;
+      }
+    }
+    return this.selectCharacters({ line: hit.line, col: start }, { line: hit.line, col: last });
+  }
+
+  /** Triple click: selects the logical line at `position` in visual-line mode. */
+  mouseLine(position: EditorCoordinate): boolean {
+    if (this.mode === 'altScreen') return false;
+    this.resetPendingSequences();
+    const hit = this.normalizeMousePosition(position, true);
+    this.placeCursor(hit, 'visualLine');
+    this.compass.anchor('line', hit);
+    this.host.requestRender();
+    return true;
+  }
+
+  private selectCharacters(anchor: EditorCoordinate, end: EditorCoordinate): boolean {
+    this.placeCursor(end, 'visual');
+    this.compass.anchor('cursor', anchor);
+    this.host.requestRender();
+    return true;
+  }
+
+  /** Switches mode when requested, then moves the cursor, restarting any replace session at the new spot. */
+  private placeCursor(position: EditorCoordinate, mode?: VimMode): void {
+    const before = this.host.editor.getCursor();
+    if (mode && mode !== this.mode) this.setMode(mode);
+    this.movement.moveTo(position);
+    const after = this.host.editor.getCursor();
+    if (this.mode === 'replace' && (after.line !== before.line || after.col !== before.col)) {
+      this.beginReplaceSession();
+    }
+  }
+
+  /** Clamps to the buffer and a grapheme boundary. Only insert/replace may rest past the last grapheme. */
+  private normalizeMousePosition(position: EditorCoordinate, forceCharacter = false): EditorCoordinate {
+    const lines = this.host.editor.getLines();
+    const line = clamp(Math.floor(position.line), 0, Math.max(0, lines.length - 1));
+    const text = lines[line] ?? '';
+    const col = clamp(Math.floor(position.col), 0, text.length);
+    const allowEnd = !forceCharacter && (this.mode === 'insert' || this.mode === 'replace');
+    if (col >= text.length) return { line, col: allowEnd ? text.length : lastGraphemeStart(this.host.editor, text) };
+    let snapped = 0;
+    for (const segment of segmentGraphemes(this.host.editor, text)) {
+      if (segment.index > col) break;
+      snapped = segment.index;
+    }
+    return { line, col: snapped };
+  }
+
+  renderVisualHighlight(lines: string[], width: number, scrollOffset: number, border = true): void {
+    this.mouse.hitTest = this.visualHighlight.render({
+      border,
       lines,
       width,
-      range: this.compass.getAnchoredRange(),
+      range: isVisualMode(this.mode) ? this.compass.getAnchoredRange() : undefined,
       style: text => this.host.getSelectionStyle(text),
       scrollOffset,
     });
@@ -450,6 +536,16 @@ export class VimEngine {
   }
 
   private handleVisualEditCommands(data: string): boolean {
+    if (data === 'c') {
+      const range = this.compass.getAnchoredRange();
+      if (!range) return true;
+      this.textEdit.yankRange(range);
+      // Delete through the last selected character, not the line break after it.
+      this.textEdit.deleteRange({ ...range, type: 'cursor' }, { saveToRegister: false });
+      this.movement.moveTo(range.start);
+      return this.setMode('insert');
+    }
+
     if (['x', 'd'].includes(data)) {
       const range = this.compass.getAnchoredRange();
       if (!range) return true;

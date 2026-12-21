@@ -123,6 +123,23 @@ describe('rex-mode config', () => {
   });
 });
 
+describe('mouse config', () => {
+  it('defaults to true only in the full config', () => {
+    expect(PiVimKeysConfigSchema.parse({}).mouse).toBe(true);
+    expect(PartialPiVimKeysConfigSchema.parse({})).not.toHaveProperty('mouse');
+    expect(asObject(asObject(generatedSchema.properties).mouse).default).toBe(true);
+  });
+
+  it('keeps explicit false and rejects non-booleans', () => {
+    expect(PiVimKeysConfigSchema.parse({ mouse: false }).mouse).toBe(false);
+    expect(PartialPiVimKeysConfigSchema.parse({ mouse: false }).mouse).toBe(false);
+    for (const schema of [PiVimKeysConfigSchema, PartialPiVimKeysConfigSchema, validator]) {
+      expect(schema.safeParse({ mouse: 'false' }).success).toBe(false);
+      expect(schema.safeParse({ mouse: false }).success).toBe(true);
+    }
+  });
+});
+
 describe('documented config examples', () => {
   const publishedSchema = JSON.parse(readFileSync(new URL('../assets/config.schema.json', import.meta.url), 'utf8'));
   const publishedValidator = z.fromJSONSchema(publishedSchema);

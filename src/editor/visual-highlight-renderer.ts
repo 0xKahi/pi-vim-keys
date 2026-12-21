@@ -2,7 +2,8 @@ import { CURSOR_MARKER, type Editor, visibleWidth } from '@earendil-works/pi-tui
 import { crayon } from '../utils/crayon.util';
 import { wordWrapLine } from '../utils/editor/word-wrap.util';
 import type { EditorAnchoredRange, EditorRange } from './editor-compass-controller';
-import { firstGrapheme, segmentGraphemes } from './editor-helpers';
+import { clamp, firstGrapheme, segmentGraphemes } from './editor-helpers';
+import { cellOffset, type HitTest } from './mouse-controller';
 import { type EditorHostServices, type EditorInternals, getEditorInternals } from './types';
 
 type HighlightStyle = (text: string) => string;
@@ -14,6 +15,7 @@ type RenderVisualHighlightOptions = {
   style: HighlightStyle;
   // Captured by VimModalEditor from Pi's renderTopBorder hook for this render.
   scrollOffset: number;
+  border?: boolean;
 };
 
 type LayoutLine = {
@@ -48,18 +50,9 @@ type RenderHighlightedTextOptions = {
 };
 
 /**
- * Applies visual-mode selection styling to Pi editor render output.
- *
- * The compass controller owns buffer coordinates. This renderer only translates
- * those coordinates to the currently visible wrapped editor rows and applies the
- * provided style function. It intentionally mutates the already-rendered editor
- * lines so borders/autocomplete placement remain owned by Pi's editor.
- *
- * Wrapping uses a local copy of Pi's `wordWrapLine` (see
- * ../utils/editor/word-wrap.util, kept in parity by a test), the wrap width is
- * read from the editor's
- * `lastWidth`, and the visible row count is derived from Pi's rendered output —
- * so this overlay tracks the editor's real layout instead of re-deriving it.
+ * Maps between buffer positions and visible cells for selection styling and
+ * mouse hits. Both use Pi's last wrap width, visible row count and scroll offset.
+ * Styling mutates only text rows, leaving borders and autocomplete to Pi.
  */
 export class VisualHighlightRenderer {
   /**
@@ -75,15 +68,28 @@ export class VisualHighlightRenderer {
     this.editorInternals = getEditorInternals(editor);
   }
 
-  render({ lines, width, range, style, scrollOffset }: RenderVisualHighlightOptions): void {
-    if (!range) return;
-
+  /** Always return a hit test, even without a visual range. Wrap rows lazily and share them with the overlay. */
+  render({ lines, width, range, style, scrollOffset, border = true }: RenderVisualHighlightOptions): HitTest {
     const layout = this.getEditorLayout(width);
-    const visibleRowCount = this.getVisibleTextRowCount(lines);
+    const visibleRowCount = this.editorInternals.renderedVisibleLineCount ?? this.getVisibleTextRowCount(lines);
     const boundedScrollOffset = Math.max(0, Math.floor(scrollOffset));
-    const visibleLayoutLines = this.buildLayoutLines(layout.layoutWidth, boundedScrollOffset, visibleRowCount);
+    // Avoid a second wrapping pass on keyboard-only, non-visual renders.
+    let rows: LayoutLine[] | undefined;
+    const visibleRows = () => (rows ??= this.buildLayoutLines(layout.layoutWidth, boundedScrollOffset, visibleRowCount));
+    const hitTest: HitTest = (x, y, captured) => {
+      const row = y - Number(border);
+      const column = x - layout.paddingX;
+      if (!captured && (row < 0 || row >= visibleRowCount || column < 0 || column >= layout.contentWidth)) return;
+      const currentRows = visibleRows();
+      const line = currentRows[captured ? clamp(row, 0, currentRows.length - 1) : row];
+      if (!line) return;
+      const final = line.endCol === this.editor.getLines()[line.logicalLine]?.length;
+      const offset = cellOffset(this.editor, line.text, Math.max(0, column), final);
+      return { line: line.logicalLine, col: line.startCol + offset };
+    };
+    if (!range) return hitTest;
 
-    for (const [index, layoutLine] of visibleLayoutLines.entries()) {
+    for (const [index, layoutLine] of visibleRows().entries()) {
       const renderedLineIndex = index + 1; // index 0 is the editor's top border
       if (renderedLineIndex >= lines.length) break;
 
@@ -94,6 +100,7 @@ export class VisualHighlightRenderer {
         style,
       });
     }
+    return hitTest;
   }
 
   private getEditorLayout(width: number): EditorLayout {
