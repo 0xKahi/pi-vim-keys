@@ -87,7 +87,7 @@ In this example, Tab changes focus, Enter in the editor submits, and Escape clos
 ```ts
 import { PiMiniVim } from '@0xkahi/pi-vim-keys/mini';
 import type { ExtensionContext } from '@earendil-works/pi-coding-agent';
-import { type Component, type Focusable, matchesKey } from '@earendil-works/pi-tui';
+import { type Component, type Focusable, matchesKey, type TuiMouseEvent } from '@earendil-works/pi-tui';
 
 export function editNote(ctx: ExtensionContext) {
   return ctx.ui.custom<{ name: string; body: string } | null>((tui, theme, _kb, done) => {
@@ -100,6 +100,8 @@ export function editNote(ctx: ExtensionContext) {
 
     let active: typeof name | typeof body = body;
     let focused = false;
+    let bodyHeight = 0;
+    let mouseTarget: typeof name | typeof body | undefined;
     function focus(next: typeof active) {
       active.focused = false;
       active = next;
@@ -116,7 +118,20 @@ export function editNote(ctx: ExtensionContext) {
         active.focused = value;
       },
       render(width) {
-        return [...name.render(width), ...body.render(width)];
+        const bodyRows = body.render(width);
+        bodyHeight = bodyRows.length;
+        return [...name.render(width), ...bodyRows]; // name is always one row
+      },
+      handleMouse(event: TuiMouseEvent) {
+        const hit = event.y < 1 ? name : body;
+        if (event.type === 'press') mouseTarget = hit;
+        // Drags and releases stay with the control that was pressed.
+        const captured = event.type === 'drag' || event.type === 'release';
+        const target = captured ? (mouseTarget ?? hit) : hit;
+        if (event.type === 'release') mouseTarget = undefined;
+        const result = target.handleMouse(target === name ? { ...event, height: 1 } : { ...event, y: event.y - 1, height: bodyHeight });
+        if (result?.focus && target !== active) focus(target);
+        return result;
       },
       invalidate() {
         name.invalidate();
