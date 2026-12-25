@@ -617,3 +617,160 @@ describe('VimEngine mouse selection operations', () => {
     expect(engine.getMode()).toBe('altScreen');
   });
 });
+
+describe('VimEngine visual text objects', () => {
+  const press = (engine: VimEngine, keys: string) => {
+    for (const key of keys) engine.handleInput(key);
+  };
+  const paste = (editor: Editor, text: string) => editor.handleInput(`\x1b[200~${text}\x1b[201~`);
+  /** Deletes the selection, then pastes the register into an empty buffer to expose the exact text. */
+  const cut = ({ engine, editor }: ReturnType<typeof makeEngine>) => {
+    engine.handleInput('d');
+    const rest = editor.getText();
+    editor.setText('');
+    engine.handleInput('p');
+    return { rest, register: editor.getText() };
+  };
+
+  it.each(['i', 'a'] as const)('shows %s as pending, consumes misses and leaves visual mode on Escape', leader => {
+    const { engine, snapshot } = makeEngine();
+    press(engine, 'vl');
+    const before = snapshot();
+    const range = engine.getVisualSelectionRange();
+    for (const family of ['b', 'q']) {
+      expect(engine.handleInput(leader)).toBe(true);
+      expect(engine.getPendingKey()).toEqual({ leader });
+      expect(engine.handleInput(family)).toBe(true);
+      expect(snapshot()).toEqual(before);
+      expect(engine.getVisualSelectionRange()).toEqual(range);
+    }
+    engine.handleInput(leader);
+    expect(engine.handleEscape()).toBe(true);
+    expect(engine.getPendingKey()).toBeNull();
+    expect(engine.getMode()).toBe('normal');
+  });
+
+  it('does not add text objects to visual-line mode', () => {
+    const { engine } = makeEngine({ text: 'x (a) "b"' });
+    press(engine, 'V');
+    for (const key of ['i', 'a']) {
+      expect(engine.handleInput(key)).toBe(false);
+      expect(engine.getPendingKey()).toBeNull();
+    }
+    expect(engine.getVisualSelectionRange()?.type).toBe('line');
+  });
+
+  it('leaves character searches and surround aliases in control of their suffixes', () => {
+    const search = makeEngine({ text: 'x (a) i b' });
+    press(search.engine, 'vfi');
+    expect(search.editor.getCursor().col).toBe(6);
+    expect(search.engine.getPendingKey()).toBeNull();
+    press(search.engine, 'Fa');
+    expect(search.editor.getCursor().col).toBe(3);
+
+    for (const [keys, expected] of [
+      ['vllsab', '(abc)'],
+      ['vllsib', 'a(b)c'],
+      ['vllsaq', '"abc"'],
+      ['vllsiq', 'a"b"c'],
+    ] as const) {
+      const { engine, editor } = makeEngine();
+      press(engine, keys);
+      expect(editor.getText()).toBe(expected);
+      expect(engine.getMode()).toBe('normal');
+    }
+  });
+
+  it.each([
+    ["fn(['x'])", 'fxvib', 'fn([])', "'x'"],
+    ["fn(['x'])", 'vfxaq', 'fn([])', "'x'"],
+    ['fn([x], {y})', 'f]vab', 'fn(, {y})', '[x]'],
+    ['fn(a) + g(b)', 'vib', 'fn() + g(b)', 'a'],
+    ['fn(a, b)', '$vFaib', 'fn()', 'a, b'],
+    ['"" "next"', 'vaq', ' "next"', '""'],
+    ['{a\nx\nb}', 'jvib', '{}', 'a\nx\nb'],
+    ['{\nx\n}', 'jvib', '{}', '\nx\n'],
+    ['{\n\n}', 'jvib', '{}', '\n\n'],
+    ['{\n}', 'vib', '{}', '\n'],
+    ['(a\n)b', 'vib', '()b', 'a\n'],
+    ['z{\nx\n}z', 'vab', 'zz', '{\nx\n}'],
+    ['("e\u0301👩‍💻")', 'viq', '("")', 'e\u0301👩‍💻'],
+    ['(e\u0301👩‍💻)', 'vab', '', '(e\u0301👩‍💻)'],
+  ])('cuts exactly the span from %j with %s', (text, keys, rest, register) => {
+    const setup = makeEngine({ text });
+    press(setup.engine, keys);
+    expect(setup.engine.getMode()).toBe('visual');
+    expect(setup.editor.getText()).toBe(text);
+    expect(cut(setup)).toEqual({ rest, register });
+  });
+
+  it('yanks without editing and changes multiline contents in place', () => {
+    const yank = makeEngine({ text: '{\nx\n}' });
+    press(yank.engine, 'viby');
+    expect(yank.editor.getText()).toBe('{\nx\n}');
+    yank.editor.setText('');
+    press(yank.engine, 'p');
+    expect(yank.editor.getText()).toBe('\nx\n');
+
+    const change = makeEngine({ text: '{\nx\n}' });
+    press(change.engine, 'vibcY');
+    expect(change.engine.getMode()).toBe('insert');
+    expect(change.editor.getText()).toBe('{Y}');
+  });
+
+  it('keeps an existing selection and cursor when nothing matches on the line', () => {
+    const { engine, snapshot } = makeEngine({ text: 'abc\n"next"' });
+    press(engine, 'vl');
+    const before = snapshot();
+    const range = engine.getVisualSelectionRange();
+    press(engine, 'iq');
+    expect(snapshot()).toEqual(before);
+    expect(engine.getVisualSelectionRange()).toEqual(range);
+  });
+
+  it('extends normally after selecting a trailing line break and keeps $ short of it', () => {
+    const { engine } = makeEngine({ text: '{\nx\n}' });
+    press(engine, 'vib');
+    expect(engine.getVisualSelectionRange()?.end).toEqual({ line: 2, col: 0 });
+    press(engine, 'h');
+    expect(engine.getVisualSelectionRange()?.end).toEqual({ line: 1, col: 1 });
+    press(engine, 'vggjv$');
+    expect(engine.getVisualSelectionRange()?.end).toEqual({ line: 1, col: 1 });
+  });
+
+  it('drops the trailing line break if the line grows while selected', () => {
+    const { editor, engine } = makeEngine({ text: '{\nx\n}' });
+    press(engine, 'vib');
+    editor.setText('{\nxyz\n}');
+    engine.mousePlace({ line: 1, col: 1 });
+    expect(engine.getVisualSelectionRange()?.end).toEqual({ line: 1, col: 2 });
+  });
+
+  it('treats a paste marker as one unit rather than as brackets', () => {
+    const setup = makeEngine({ text: '' });
+    const { editor, engine } = setup;
+    editor.insertTextAtCursor('fn(');
+    paste(editor, 'line\n'.repeat(12));
+    editor.insertTextAtCursor(')');
+    const text = editor.getText();
+    const marker = text.slice(3, -1);
+    expect(marker).toStartWith('[paste #');
+    press(engine, '0fnlvib');
+    expect(editor.getCursor()).toEqual({ line: 0, col: 3 });
+    expect(engine.getVisualSelectionRange()).toMatchObject({ start: { line: 0, col: 3 }, end: { line: 0, col: 3 + marker.length } });
+    press(engine, 'd');
+    expect(editor.getText()).toBe('fn()');
+  });
+
+  it('highlights exactly the selected text across wrapped rows', () => {
+    const content = 'word '.repeat(20).trim();
+    const { editor, engine, highlight, getSelectionStyle } = makeEngine({ text: `fn(${content}) tail` });
+    press(engine, 'vib');
+    highlight();
+    const styled = getSelectionStyle.mock.calls.map(([text]) => text).join('');
+    // The last selected character is drawn as the cursor cell instead.
+    expect(styled.replace(/\s/g, '')).toBe(content.slice(0, -1).replace(/\s/g, ''));
+    press(engine, 'd');
+    expect(editor.getText()).toBe('fn() tail');
+  });
+});

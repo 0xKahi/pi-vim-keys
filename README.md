@@ -34,6 +34,7 @@ pi install npm:@0xkahi/pi-vim-keys -l
 - **Configurable insert-to-normal mapping**: use `escape` by default, or configure sequences like `jj` or `kj`.
 - **Normal-mode leader keybindings**: bind leader mappings to built-in editor actions, Pi app actions, extension events, or [extension-registered slash commands](docs/configuration.md#slash-command-keybinds).
 - **supports both single char and multichar sequence**: keybinds can be `<leader>e` or `<leader>oe`
+- **Bracket and quote text objects**: select inside or around the nearest pair with `vib`, `vab`, `viq` and `vaq`.
 - **Surround in visual modes**: wrap a selection with brackets or quotes via `s` (e.g. `sab`, `siq`).
 
 For custom extension keybind registration, see [Extension Keybindings](docs/configuration.md#extension-keybindings).
@@ -173,7 +174,7 @@ export function editNote(ctx: ExtensionContext) {
 | **[Normal Mode](docs/normal-mode.md)** | Insert/visual mode entry, movement, word motions, find character, editing, and configured keybindings |
 | **[Alt-Screen Mode](docs/alt-screen-mode.md)** | Fullscreen transcript navigation, search, entry and exit keys, and Pi keybinding limitations |
 | **[Rex-mode paste](docs/rex-mode.md)** | Paste from the Rex client’s clipboard, configure toggle and paste keybindings, and keep the footer status visible |
-| **[Visual Mode](docs/visual-mode.md)** | Character-range selections, mode switching, movement, word motions, find character, selection editing, and surround |
+| **[Visual Mode](docs/visual-mode.md)** | Character-range selections, mode switching, movement, word motions, find character, text objects, selection editing, and surround |
 | **[Visual Line Mode](docs/visual-line-mode.md)** | Whole-line selections, mode switching, movement, word motions, find character, line editing, and surround |
 | **[Pi Mini Vim Engine](docs/pi-mini-vim.md)** | Developer guide for `@0xkahi/pi-vim-keys/mini`: `PiMiniVim.create()`, `createEditor`, `createInput`, options, methods, key handling, config inheritance, and embedding `MiniVimConfigSchema` |
 

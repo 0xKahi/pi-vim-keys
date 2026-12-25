@@ -5,6 +5,7 @@ import { HardwareCursorController } from '../editor/hardware-cursor-controller';
 import { MouseController } from '../editor/mouse-controller';
 import { MovementController } from '../editor/movement-controller';
 import { TextEditController } from '../editor/text-edit-controller';
+import { findTextObject, type TextObjectFamily } from '../editor/text-object';
 import { getEditorInternals } from '../editor/types';
 import { VisualHighlightRenderer } from '../editor/visual-highlight-renderer';
 import { KeySequencer, type PendingKey } from '../key-sequencer';
@@ -26,6 +27,8 @@ type ReplaceSession = {
 
 type CharSearchLeaderKey = 'f' | 'F';
 type ParsedKey = ReturnType<typeof parseKey>;
+
+const TextObjectFamilies: Record<string, TextObjectFamily> = { b: 'bracket', q: 'quote' };
 
 function isNormalSequenceLeader(leader: PendingKey['leader']): leader is NormalSequenceLeader {
   return leader === 'g' || leader === 'd' || leader === 'y' || leader === 'f' || leader === 'F' || leader === 'r';
@@ -64,6 +67,7 @@ export class VimEngine {
     this.registerNormalModeSequences();
     this.registerVisualSequences(this.keySequences.visual);
     this.registerVisualSequences(this.keySequences.visualLine);
+    this.registerTextObjectSequences(this.keySequences.visual);
     if (host.isFocused()) this.hardwareCursor.apply(this.mode);
   }
 
@@ -222,9 +226,9 @@ export class VimEngine {
     return true;
   }
 
-  private selectCharacters(anchor: EditorCoordinate, end: EditorCoordinate): boolean {
+  private selectCharacters(anchor: EditorCoordinate, end: EditorCoordinate, lineBreakAt?: EditorCoordinate): boolean {
     this.placeCursor(end, 'visual');
-    this.compass.anchor('cursor', anchor);
+    this.compass.anchor('cursor', anchor, lineBreakAt);
     this.host.requestRender();
     return true;
   }
@@ -424,6 +428,10 @@ export class VimEngine {
       if (matched.leader === 's' && matched.seqKey) {
         if (this.handleVisualPendingS(matched.seqKey)) return true;
       }
+
+      if ((matched.leader === 'i' || matched.leader === 'a') && matched.seqKey) {
+        if (this.handleTextObject(matched.leader, matched.seqKey)) return true;
+      }
     }
 
     if (this.handleEscapeVisualCommand(data, parsed)) return true;
@@ -610,6 +618,27 @@ export class VimEngine {
     return this.setMode('normal');
   }
 
+  /** Replaces the selection with the resolved span; a miss is consumed with the cursor and anchor untouched. */
+  private handleTextObject(leader: 'i' | 'a', data: string): boolean {
+    const family = TextObjectFamilies[data];
+    if (!family) return false;
+
+    const { editor } = this.host;
+    const lines = editor.getLines();
+    const scope = leader === 'i' ? 'inside' : 'around';
+    const span = findTextObject(lines, editor.getCursor(), { family, scope }, text => segmentGraphemes(editor, text));
+    if (!span) return true;
+
+    const { start, end } = span;
+    if (end.col === 0) {
+      // The last selected unit is the line break before `end`, not a character.
+      const lineBreakAt = { line: end.line - 1, col: (lines[end.line - 1] ?? '').length };
+      return this.selectCharacters(start, lineBreakAt, lineBreakAt);
+    }
+    const selected = (lines[end.line] ?? '').slice(0, end.col);
+    return this.selectCharacters(start, { line: end.line, col: lastGraphemeStart(editor, selected) });
+  }
+
   private handleCharSearch({ leader, char, save }: { leader: CharSearchLeaderKey; char: string; save: boolean }): boolean {
     if (save) this.lastCharSearch = { leader, char };
     this.movement.findChar(leader === 'f' ? 'forward' : 'backward', char);
@@ -647,5 +676,11 @@ export class VimEngine {
     sequence.register(new SchemaBasedKeySequence({ leader: 'F', schema: CharOnlyKeySchema }));
     sequence.register(new MultiCharKeySequence({ leader: 'g', sequences: ['g', 'e', 'E'] }));
     sequence.register(new MultiCharKeySequence({ leader: 's', sequences: Object.keys(SurroundPairs) }));
+  }
+
+  private registerTextObjectSequences(sequence: KeySequencer): void {
+    const sequences = Object.keys(TextObjectFamilies);
+    sequence.register(new MultiCharKeySequence({ leader: 'i', sequences }));
+    sequence.register(new MultiCharKeySequence({ leader: 'a', sequences }));
   }
 }
