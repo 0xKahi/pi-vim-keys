@@ -14,4 +14,6 @@ With `lineMode: 'single'`, normal/visual `j` and `k` are not movement commands, 
 
 Each engine owns a `MouseController`. It uses the current hit test to call `mousePlace` (preserve mode and anchor), `mouseSelect` (fresh drag), `mouseWord` or `mouseLine`. These clear pending chords and use the same cursor and compass as keyboard commands. Visual `c` saves the range, removes its character span and enters insert mode, retaining an empty replacement row for line selections.
 
+Characterwise visual mode registers `ib`, `ab`, `iq` and `aq` on its own sequencer. Completed text objects are always consumed; a miss leaves the cursor and anchor unchanged.
+
 The shell renders the base editor and hands its rows and scroll offset to the engine for visual highlighting. It uses the engine to compose mode labels onto the base border and restores/reapplies the engine's hardware cursor shape on blur/focus.

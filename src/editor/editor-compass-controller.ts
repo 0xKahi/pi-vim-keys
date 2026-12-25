@@ -26,6 +26,8 @@ export type EditorAnchoredRange = {
 type AnchorState = {
   type: AnchorType;
   at: EditorCoordinate;
+  /** End-of-line position whose following line break is selected with it. */
+  lineBreakAt?: EditorCoordinate;
 };
 
 /**
@@ -41,11 +43,12 @@ export class EditorCompassController {
 
   constructor(private readonly editor: Editor) {}
 
-  anchor(type: AnchorType, at?: EditorCoordinate): void {
+  anchor(type: AnchorType, at?: EditorCoordinate, lineBreakAt?: EditorCoordinate): void {
     const lines = this.getLines();
     this.anchorState = {
       type: type,
       at: this.normalizeCoordinate(at ?? this.editor.getCursor(), lines),
+      lineBreakAt,
     };
   }
 
@@ -69,7 +72,7 @@ export class EditorCompassController {
 
   private getCursorAnchoredRange(anchor: EditorCoordinate, cursor: EditorCoordinate, lines: string[]): EditorAnchoredRange {
     const { start, end } = this.orderCoordinates(anchor, cursor);
-    const inclusiveEnd = this.advanceOneGrapheme(end, lines);
+    const inclusiveEnd = this.isSelectedLineBreak(end, lines) ? { line: end.line + 1, col: 0 } : this.advanceOneGrapheme(end, lines);
 
     return {
       type: 'cursor',
@@ -129,6 +132,13 @@ export class EditorCompassController {
   private orderCoordinates(a: EditorCoordinate, b: EditorCoordinate): { start: EditorCoordinate; end: EditorCoordinate } {
     if (comparePositions(a, b) <= 0) return { start: a, end: b };
     return { start: b, end: a };
+  }
+
+  private isSelectedLineBreak(position: EditorCoordinate, lines: string[]): boolean {
+    const lineBreakAt = this.anchorState?.lineBreakAt;
+    if (!lineBreakAt || comparePositions(position, lineBreakAt) !== 0) return false;
+    // The buffer may have changed since anchoring, so confirm a break still follows.
+    return position.line < lines.length - 1 && position.col === this.getLineText(lines, position.line).length;
   }
 
   private advanceOneGrapheme(position: EditorCoordinate, lines: string[]): EditorCoordinate {

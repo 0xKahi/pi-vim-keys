@@ -64,6 +64,27 @@ Movement extends or shrinks the active selection.
 
 Examples: `fa` extends the selection forward to the next `a`; `F,` extends it backward to the previous comma.
 
+## Text Objects
+
+Text objects replace the current selection with bracketed or quoted text. They work in visual mode only, not visual line mode. From normal mode, press `v` first, e.g. `vib`.
+
+| Key | Description |
+| --- | --- |
+| `ib` | Select inside the matching `( )`, `[ ]` or `{ }` |
+| `ab` | Select the matching brackets and everything inside them |
+| `iq` | Select inside the matching `" "`, `' '` or `` ` ` `` |
+| `aq` | Select the matching quotes and everything inside them |
+
+
+- The innermost pair around the cursor wins, including when the cursor is on either delimiter. If no pair surrounds the cursor, the next pair opening on the current line is used.
+- Brackets can span lines. Quotes must open and close on the same line, and a quote escaped with a backslash is skipped.
+- Delimiters are matched as plain text, so brackets inside strings or prose count. Pairs that cross, as in `([)]`, or that contain an unclosed bracket, as in `{ :( }`, are ignored. `< >` is not matched.
+- If nothing matches, or `ib`/`iq` finds an empty pair, the selection does not change.
+
+Here `b` and `q` mean any bracket or any quote. In [surround](#surround-selection) sequences they mean only `( )` and `" "`.
+
+Examples: in `fn(['x'])` with the cursor on `x`, `vib` selects `'x'` and `viq` selects `x`. In `fn(a) + g(b)` with the cursor on `f`, `vib` selects `a`.
+
 ## Editing Selection
 
 
