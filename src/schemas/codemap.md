@@ -29,7 +29,7 @@ This file maps Vim-style triggers to the actions they invoke:
 
 - `APP_KEYBINDINGS` is a const object that lists every supported application action (`app.interrupt`, `app.clear`, `app.exit`, `app.suspend`, `app.thinking.cycle`, `app.model.cycleForward`, `app.model.cycleBackward`, `app.model.select`, `app.tools.expand`, `app.thinking.toggle`, `app.editor.external`, `app.message.followUp`, `app.message.dequeue`, `app.clipboard.pasteImage`, `app.session.new`, `app.session.tree`, `app.session.fork`, `app.session.resume`). It is typed as a partial `Record<AppKeybinding, boolean>`.
 - `AppKeybindingSchema` is a `z.enum()` over the keys of `APP_KEYBINDINGS`.
-- `VIM_KEYS_EDITOR_KEYBINDINGS` lists built-in editor actions, currently `pi.vimKeys.altScreenMode`, `pi.vimKeys.toggleRexMode`, and `pi.vimKeys.rexPaste`.
+- `VIM_KEYS_EDITOR_KEYBINDINGS` lists built-in editor actions, currently `pi.vimKeys.altScreenMode`, `pi.vimKeys.toggleRexMode`, `pi.vimKeys.rexPaste`, and `pi.vimKeys.nvimOpen`.
 - `VimKeysEditorKeybindSchema` is a `z.enum()` over its keys, with inferred type `VimKeysEditorKeybindingId`.
 - `ExternalExtensionKeybindSchema` (renamed from `ExtensionKeybindSchema`) is a template-literal schema for external extension events; the user-facing prefix remains `pi.vimKeys.event:<string>`.
 - `CommandKeybindSchema` accepts `pi.vimKeys.command:<name>` targets for extension-registered slash commands, with a non-empty name and optional arguments.

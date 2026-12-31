@@ -70,7 +70,13 @@ describe('alt-screen mode config', () => {
 
   it('accepts editor actions and external events as keybind values', () => {
     for (const key of ['ctrl+w', '<leader>s', '<leader>oe']) {
-      for (const binding of ['pi.vimKeys.altScreenMode', 'pi.vimKeys.toggleRexMode', 'pi.vimKeys.rexPaste', 'pi.vimKeys.event:x']) {
+      for (const binding of [
+        'pi.vimKeys.altScreenMode',
+        'pi.vimKeys.toggleRexMode',
+        'pi.vimKeys.rexPaste',
+        'pi.vimKeys.nvimOpen',
+        'pi.vimKeys.event:x',
+      ]) {
         const config = { keybinds: { [key]: binding } };
         expect(PiVimKeysConfigSchema.safeParse(config).success).toBe(true);
         expect(PartialPiVimKeysConfigSchema.safeParse(config).success).toBe(true);
