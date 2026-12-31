@@ -1,5 +1,11 @@
 # @0xkahi/pi-vim-keys
 
+## 2.2.1
+
+### Patch Changes
+
+- 41c27a3: Open or focus Neovim with the built-in `pi.vimKeys.nvimOpen` action. If you use `pi.vimKeys.event:nvim.open`, replace that target in `keybinds` with `pi.vimKeys.nvimOpen`. The old event no longer opens Neovim. No key is bound by default.
+
 ## 2.2.0
 
 ### Minor Changes
