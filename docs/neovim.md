@@ -38,7 +38,7 @@ Without lazy.nvim, enable [Snacks input](https://github.com/folke/snacks.nvim) a
 | --- | --- | --- |
 | `pane` | `'right'` | Open Pi to the `'left'` or `'right'` of Neovim. |
 
-To launch Neovim from Pi instead, configure [`nvim.open` and `neovim.pane`](configuration.md#neovim).
+To launch Neovim from Pi instead, configure [`pi.vimKeys.nvimOpen` and `neovim.pane`](configuration.md#neovim).
 
 ## Reference completions
 

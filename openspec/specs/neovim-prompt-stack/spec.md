@@ -10,7 +10,7 @@ Let users append location-based notes from Neovim directly to one paired Pi draf
 Either editor SHALL open the other in an adjacent Rex pane in the initiating working directory and pair exclusively with that instance. Repeating an explicit open action SHALL focus the live partner instead of launching another process.
 
 #### Scenario: Start from Pi
-- **WHEN** a configured normal-mode binding triggers `pi.vimKeys.event:nvim.open` without a partner
+- **WHEN** a configured normal-mode binding triggers `pi.vimKeys.nvimOpen` without a partner
 - **THEN** Pi opens and pairs with Neovim even if Rex clipboard mode is off
 
 #### Scenario: Start from Neovim
@@ -87,7 +87,7 @@ Neovim SHALL expand only standalone `@this`, `@buffer`, `@buffers` and `@diagnos
 - **THEN** Neovim explains why and retains the input without appending a partial prompt
 
 ### Requirement: Direct draft append
-Each confirmed nonblank prompt SHALL append to the end of the paired Pi draft in confirmation order. Pi SHALL NOT maintain a separate prompt stack, show a pending count, require a paste action, submit a message or queue agent work. The only Pi integration event SHALL be the opt-in `pi.vimKeys.event:nvim.open`, with no default binding.
+Each confirmed nonblank prompt SHALL append to the end of the paired Pi draft in confirmation order. Pi SHALL NOT maintain a separate prompt stack, show a pending count, require a paste action, submit a message or queue agent work. The only Pi integration binding SHALL be the opt-in built-in editor action `pi.vimKeys.nvimOpen`, with no default binding and no internal event-bus listener.
 
 #### Scenario: Empty draft
 - **WHEN** the first prompt is `A` and the draft is empty

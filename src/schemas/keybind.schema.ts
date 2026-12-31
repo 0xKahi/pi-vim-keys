@@ -29,6 +29,7 @@ export const VIM_KEYS_EDITOR_KEYBINDINGS = {
   'pi.vimKeys.altScreenMode': true,
   'pi.vimKeys.toggleRexMode': true,
   'pi.vimKeys.rexPaste': true,
+  'pi.vimKeys.nvimOpen': true,
 } as const;
 export const VimKeysEditorKeybindSchema = z.enum(
   Object.keys(VIM_KEYS_EDITOR_KEYBINDINGS) as [keyof typeof VIM_KEYS_EDITOR_KEYBINDINGS, ...(keyof typeof VIM_KEYS_EDITOR_KEYBINDINGS)[]],

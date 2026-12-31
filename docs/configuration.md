@@ -95,15 +95,17 @@ The [Neovim companion](neovim.md) has one optional normal-mode binding:
 {
   "neovim": { "pane": "left" },
   "keybinds": {
-    "<leader>o": "pi.vimKeys.event:nvim.open"
+    "<leader>o": "pi.vimKeys.nvimOpen"
   }
 }
 ```
 
+If you previously bound the `nvim.open` event, replace its target with `pi.vimKeys.nvimOpen`. The old event no longer opens Neovim.
+
 By default, Pi opens Neovim on the right. Set `neovim.pane` to `"left"` as above
 to keep the previous layout, or `"right"` for the default. Existing panes are focused, not moved.
 
-Open launches or focuses Neovim independently of Rex clipboard mode. Confirmed notes
+`pi.vimKeys.nvimOpen` launches or focuses Neovim independently of Rex clipboard mode. Confirmed notes
 append directly to the draft, one undo step each. Submission stays manual.
 Before upgrading from the development stack version, paste pending notes, remove the
 `nvim.paste` mapping and restart both peers on matching releases.
@@ -131,6 +133,7 @@ Keybindings are dispatched only from normal mode. `keybinds` defaults to `{}`: n
 | `pi.vimKeys.altScreenMode` | Enter [alt-screen mode](alt-screen-mode.md) in Pi fullscreen; consume as a no-op outside fullscreen |
 | `pi.vimKeys.toggleRexMode` | Toggle [rex-mode](#rex-mode) inside a Rex terminal with a usable `rex` command and show `rex-mode on` or `rex-mode off` as an info notification; warn and do nothing otherwise |
 | `pi.vimKeys.rexPaste` | Request a Rex pane paste when rex-mode is on; otherwise use Pi’s native clipboard paste |
+| `pi.vimKeys.nvimOpen` | Open [Neovim](#neovim) in an adjacent Rex pane or focus the paired instance |
 
 Alt-screen mode has no default key. Bind it explicitly, using a modifier key or leader sequence:
 

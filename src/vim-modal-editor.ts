@@ -16,6 +16,7 @@ type VimModalEditorOpts = {
   getTheme: () => Theme;
   emitEvent: (channel: string, data: unknown) => void;
   runCommand: (target: string) => void;
+  openNvim?: () => void;
   rexMode?: RexModeController;
 };
 
@@ -24,6 +25,7 @@ export class VimModalEditor extends CustomEditor {
   private readonly engine: VimEngine;
   private readonly emitEvent: (channel: string, data: unknown) => void;
   private readonly runCommand: (target: string) => void;
+  private readonly openNvim?: () => void;
   private readonly altScreen: AltScreenController;
   private altScreenSequence = this.createAltScreenSequence();
   private readonly rexMode?: RexModeController;
@@ -38,6 +40,7 @@ export class VimModalEditor extends CustomEditor {
     this.config = opts.config;
     this.emitEvent = opts.emitEvent;
     this.runCommand = opts.runCommand;
+    this.openNvim = opts.openNvim;
     this.rexMode = opts.rexMode;
     this.altScreen = new AltScreenController(tui);
     this.engine = new VimEngine({
@@ -198,6 +201,7 @@ export class VimModalEditor extends CustomEditor {
     if (bind.kind === 'editor') {
       if (bind.target === 'pi.vimKeys.altScreenMode') this.enterAltScreen();
       else if (bind.target === 'pi.vimKeys.toggleRexMode') this.rexMode?.toggle();
+      else if (bind.target === 'pi.vimKeys.nvimOpen') this.openNvim?.();
       else if (bind.target === 'pi.vimKeys.rexPaste') {
         if (this.rexMode?.isEnabled()) this.rexMode.requestPaste();
         else this.onPasteImage?.();

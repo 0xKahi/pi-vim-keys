@@ -6,9 +6,7 @@ import { createRexModeController } from './rex-mode/rex-mode-controller';
 import { VimModalEditor } from './vim-modal-editor';
 
 export default function (pi: ExtensionAPI) {
-  let session: { open: () => void; dispose: () => void } | undefined;
-
-  pi.events.on('pi.vimKeys.event:nvim.open', () => session?.open());
+  let session: { dispose: () => void } | undefined;
 
   const emitEvent = (channel: string, data?: unknown) => {
     pi.events.emit(channel, data);
@@ -42,7 +40,6 @@ export default function (pi: ExtensionAPI) {
       },
     });
     session = {
-      open: pair.open,
       dispose() {
         pair.dispose();
         rexMode.dispose();
@@ -59,7 +56,7 @@ export default function (pi: ExtensionAPI) {
 
     const createEditor: NonNullable<ReturnType<typeof ctx.ui.getEditorComponent>> = (tui, theme, kb) => {
       editor?.cleanup();
-      editor = new VimModalEditor(tui, theme, kb, { config, getTheme: () => ctx.ui.theme, emitEvent, runCommand, rexMode });
+      editor = new VimModalEditor(tui, theme, kb, { config, getTheme: () => ctx.ui.theme, emitEvent, runCommand, openNvim: pair.open, rexMode });
 
       return editor;
     };
