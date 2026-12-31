@@ -4,7 +4,7 @@
 
 `@0xkahi/pi-vim-keys` is a Pi extension that replaces the host editor component with a Vim-style modal editor. It provides normal, insert, visual, visual-line, and alt-screen transcript-navigation modes; Vim movement/edit commands; configurable insert-to-normal sequences; leader-key application commands; visual selection rendering; fullscreen mouse gestures; and mode-aware terminal cursor behavior.
 
-The repository's core responsibility is to bridge Pi's extension lifecycle and TUI editor APIs with a typed modal-editing layer. Runtime code lives under `src/`, generated/user-facing configuration artifacts live under `assets/`, and development-time schema generation lives under `scripts/`.
+The repository's core responsibility is to bridge Pi's extension lifecycle and TUI editor APIs with a typed modal-editing layer. Pi runtime code lives under `src/`, the optional Neovim companion under `lua/pi-vim-keys/`, generated/user-facing configuration artifacts live under `assets/`, and development-time schema generation lives under `scripts/`.
 
 ## System Entry Points
 
@@ -31,6 +31,8 @@ The repository's core responsibility is to bridge Pi's extension lifecycle and T
 | `src/editor/` | Low-level editor adapter layer for movement, text mutation, visual selection anchoring, visual highlight rendering, and terminal hardware cursor control. | [src/editor/codemap.md](src/editor/codemap.md) |
 | `src/key-sequencer/` | Stateful multi-key sequence detection for mode-specific Vim chords and configured leader/app keybindings. | [src/key-sequencer/codemap.md](src/key-sequencer/codemap.md) |
 | `src/key-sequencer/strategies/` | Concrete `KeySequenceStrategy` implementations for fixed multi-character, timeout-based, and schema-validated sequence families. | [src/key-sequencer/strategies/codemap.md](src/key-sequencer/strategies/codemap.md) |
+| `src/nvim/` | Live draft delivery, local socket protocol and Rex pairing. | [src/nvim/codemap.md](src/nvim/codemap.md) |
+| `lua/pi-vim-keys/` | Optional Neovim companion: Rex launch, Snacks input and location-only references. | [Companion](docs/neovim.md) |
 | `src/rex-mode/` | Session-scoped Rex paste routing, availability checks, CLI invocation, and footer status. | [src/rex-mode/codemap.md](src/rex-mode/codemap.md) |
 | `src/schemas/` | Zod source-of-truth schemas for valid keys, keybinding targets, and the full pi-vim-keys configuration object. | [src/schemas/codemap.md](src/schemas/codemap.md) |
 | `src/utils/` | Stateless utilities for ANSI styling, input debugging, config path discovery, Vim mode labels, and child editor utilities. | [src/utils/codemap.md](src/utils/codemap.md) |
@@ -48,7 +50,8 @@ The repository's core responsibility is to bridge Pi's extension lifecycle and T
 6. Editor operations are delegated to controllers in `src/editor/`: movement updates cursor internals, text edits transact buffer/undo/register state, visual compass produces anchored ranges, and visual highlighting overlays selection styling onto Pi's rendered rows. `AltScreenController` adapts fullscreen transcript navigation and search for alt-screen mode, entered only from normal mode via a `keybinds` target of `pi.vimKeys.altScreenMode`, with no default binding.
 7. Pi renders the base editor first. The extension then strips fake-cursor styling when hardware cursor mode is active, overlays visual selection using the hidden-line count captured by the `renderTopBorder` hook, and composes the mode/pending-key label inside the `renderBottomBorder` override (calling `super` so Pi's border color and scroll indicators survive). Alt-screen mode shows `ALT-S` in the bottom border using configurable `colors.altScreen` (default `#ED7892`), while retaining the normal block cursor shape.
 8. Fullscreen left clicks move the active cursor, drags start character selections, and double/triple clicks select words/logical lines. The main editor and mini controls share the same Vim visual operations, including `c` to change a selection. Set `mouse: false` for native handling.
-9. On `session_shutdown`, the extension disposes the Rex-mode controller and calls `VimModalEditor.cleanup()` through the stored closure to restore terminal cursor state.
+9. The opt-in `nvim.open` event launches or focuses Neovim. Each confirmed note appends directly to the paired editor as one undoable edit without submitting.
+10. Session shutdown or replacement disposes the pair and Rex-mode controller and calls `VimModalEditor.cleanup()` to restore terminal cursor state.
 
 ## Build and Configuration Flow
 

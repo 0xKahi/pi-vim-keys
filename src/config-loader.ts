@@ -70,6 +70,10 @@ export class ConfigLoader {
     return this.config.rexMode;
   }
 
+  get neovimPane(): PiVimKeysConfig['neovim']['pane'] {
+    return this.config.neovim.pane;
+  }
+
   get mouse(): boolean {
     return this.config.mouse;
   }
@@ -108,6 +112,7 @@ export class ConfigLoader {
         ...data,
         colors: { ...this.config.colors, ...data.colors },
         keybinds: { ...this.config.keybinds, ...data.keybinds },
+        neovim: { ...this.config.neovim, ...data.neovim },
         rexMode: { ...this.config.rexMode, ...data.rexMode },
       });
       return { success: true };

@@ -9,7 +9,7 @@
 
 Both files are optional. The extension starts with the defaults below, then merges the global config, then merges the project config. Project settings win over global settings.
 
-Nested `colors`, `keybinds`, and `rexMode` objects are merged key-by-key. If `normalModeRemap` is set, it replaces the previous value.
+Nested `colors`, `keybinds`, `neovim`, and `rexMode` objects are merged key-by-key. If `normalModeRemap` is set, it replaces the previous value.
 
 ## Example configuration
 
@@ -86,6 +86,27 @@ Two-key sequence example:
 ```
 
 Sequences use a 1000ms timeout. For example, with `k` then `j`, pressing `k` inserts `k` normally unless `j` is pressed within the timeout.
+
+## Neovim
+
+The [Neovim companion](neovim.md) has one optional normal-mode binding:
+
+```json
+{
+  "neovim": { "pane": "left" },
+  "keybinds": {
+    "<leader>o": "pi.vimKeys.event:nvim.open"
+  }
+}
+```
+
+By default, Pi opens Neovim on the right. Set `neovim.pane` to `"left"` as above
+to keep the previous layout, or `"right"` for the default. Existing panes are focused, not moved.
+
+Open launches or focuses Neovim independently of Rex clipboard mode. Confirmed notes
+append directly to the draft, one undo step each. Submission stays manual.
+Before upgrading from the development stack version, paste pending notes, remove the
+`nvim.paste` mapping and restart both peers on matching releases.
 
 ## Keybinds 
 

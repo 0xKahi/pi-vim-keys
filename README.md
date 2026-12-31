@@ -10,6 +10,12 @@ A Vim modal input editor for [Pi](https://github.com/earendil-works/pi). Replace
 
 ![KeybindDemo](assets/example-keybind.gif)
 
+**Append notes from Neovim to Pi’s draft in Rex**
+
+[✨ neovim setup docs](#-documentation)
+
+![Appending notes from Neovim to a Pi draft in Rex](assets/nvim-plugin-demo.gif)
+
 ## Install
 
 Install globally (writes to `~/.pi/agent/settings.json`):
@@ -177,4 +183,5 @@ export function editNote(ctx: ExtensionContext) {
 | **[Visual Mode](docs/visual-mode.md)** | Character-range selections, mode switching, movement, word motions, find character, text objects, selection editing, and surround |
 | **[Visual Line Mode](docs/visual-line-mode.md)** | Whole-line selections, mode switching, movement, word motions, find character, line editing, and surround |
 | **[Pi Mini Vim Engine](docs/pi-mini-vim.md)** | Developer guide for `@0xkahi/pi-vim-keys/mini`: `PiMiniVim.create()`, `createEditor`, `createInput`, options, methods, key handling, config inheritance, and embedding `MiniVimConfigSchema` |
+| **[Neovim companion](docs/neovim.md)** | Set up the Neovim plugin, map keys, and use `@` completions to add file references and diagnostics to a Pi draft |
 

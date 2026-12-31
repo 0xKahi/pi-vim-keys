@@ -27,5 +27,8 @@ jobs:
       - name: Lint
         run: bun run lint
 
+      - name: Install Neovim for socket tests
+        run: bash .github/scripts/install-neovim.sh
+
       - name: Test
         run: bun test

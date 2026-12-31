@@ -271,6 +271,15 @@ export class VimEngine {
     });
   }
 
+  appendPrompt(text: string): boolean {
+    const state = getEditorInternals(this.host.editor).state;
+    const before = state?.lines[state.cursorLine];
+    if (!this.textEdit.appendPrompt(text)) return false;
+    // Backspace in replace mode restores from the line captured on entry.
+    if (this.replaceSession && state && state.lines[state.cursorLine] !== before) this.beginReplaceSession();
+    return true;
+  }
+
   renderModeOnBorder(borderLine: string, width: number, modeLabel = this.modeLabel): string {
     const label = crayon.reverseVideo(crayon.colorize(modeLabel, { fg: this.host.config.getModeColors(this.mode) }));
     const labelWidth = visibleWidth(label);
