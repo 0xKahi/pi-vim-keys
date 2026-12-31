@@ -51,6 +51,8 @@ Utilities used by the editor layer:
 5. `finishEdit()` resets cursor bookkeeping and calls `notifyChange`, which fires the editor's `onChange(text)` callback and requests a render.
 6. `undo()` pops the most recent complete snapshot, pushes a redo entry (`before` = snapshot, `after` = current state), and applies it. Snapshots include cloned state plus optional paste map/counter metadata. `redo()` verifies buffer and cursor state, and compares paste metadata when both sides carry it, before applying `after`. Native Pi snapshots are preferred; wrapped undo entries, raw `EditorState` entries, and a local fallback stack are supported. Raw-state entries restore buffer and cursor only, with no invented paste metadata.
 
+For Neovim, `appendPrompt` records a separate snapshot per note and appends at the draft end, adding a newline only when needed. It keeps existing paste metadata, cursor and selection intact and rolls back a failed edit before acknowledging delivery.
+
 ### Compass wrapping flow
 
 1. The modal layer calls `editorCompass.anchor(type, at?)` to set an anchor. The type can be `'cursor'` or `'line'`.

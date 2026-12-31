@@ -17,6 +17,7 @@ The `src/` directory is the root of the `pi-vim-keys` extension. It wires the Pi
 - **Child module ownership**:
   - [`editor/`](editor/codemap.md) implements low-level editing, rendering, and terminal helpers.
   - [`key-sequencer/`](key-sequencer/codemap.md) implements chord/sequence matching strategies consumed by the engine and main editor shell.
+  - [`nvim/`](nvim/codemap.md) owns an on-demand private socket to the Lua companion.
   - [`rex-mode/`](rex-mode/codemap.md) owns Rex availability, paste requests, and footer status across editor recreations.
   - [`schemas/`](schemas/codemap.md) holds Zod schemas for config, keys, and action targets: `VimKeysEditorKeybindSchema` for built-in editor actions, `AppKeybindingSchema` for Pi actions, `ExternalExtensionKeybindSchema` (renamed from `ExtensionKeybindSchema`) for unchanged `pi.vimKeys.event:` targets, and `CommandKeybindSchema` for `pi.vimKeys.command:<name>` targets with optional arguments.
   - [`utils/`](utils/codemap.md) holds terminal coloring, mode helpers, debug logging, and path resolution utilities.
@@ -31,7 +32,8 @@ The `src/` directory is the root of the `pi-vim-keys` extension. It wires the Pi
 6. The engine manages visual anchors and updates the hardware cursor on focused mode changes. The shell restores the shape on blur and invalidates and reapplies it on refocus.
 7. `renderTopBorder` captures the hidden-row count for the engine's selection overlay. `renderBottomBorder` calls the base hook and uses the engine to style and append the current label, including shell-owned alt-screen pending keys.
 8. The main shell sends fullscreen mouse events to the engine's gesture controller unless disabled or navigating the transcript. Unhandled events (including autocomplete) fall through to Pi. Buffer replacement and cleanup reset pending gestures.
-9. On `session_shutdown`, `index.ts` disposes the Rex-mode controller and calls the stored `cleanupEditor` closure, which delegates to `VimModalEditor.cleanup` to restore the hardware cursor.
+9. `index.ts` registers `pi.vimKeys.event:nvim.open` once. The session pair routes each append to the current main editor, rejecting unavailable editors and pending Rex pastes.
+10. On session replacement or shutdown, the session disposes the pair and Rex-mode controller and calls `VimModalEditor.cleanup` to restore the hardware cursor.
 
 ## Integration
 

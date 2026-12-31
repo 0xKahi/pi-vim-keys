@@ -1,0 +1,48 @@
+[
+  {
+    "chunks": [
+      "{\"type\":\"hel",
+      "lo\",\"version\":2,\"role\":\"ROLE\",\"block\":\"block:one\"}\n{\"type\":\"hello\",\"version\":2,\"role\":\"ROLE\",\"block\":\"block:two\"}\n"
+    ],
+    "count": 2
+  },
+  {
+    "chunks": ["{\n"]
+  },
+  {
+    "chunks": ["{\"type\":\"hello\",\"version\":1,\"role\":\"ROLE\",\"block\":\"block:a\"}\n"]
+  },
+  {
+    "chunks": ["{\"type\":\"stack\",\"id\":1,\"text\":\"legacy\"}\n"]
+  },
+  {
+    "chunks": ["{\"type\":\"submit\",\"id\":1,\"text\":\"oops\"}\n"]
+  },
+  {
+    "chunks": ["{\"type\":\"paste\"}\n"]
+  },
+  {
+    "chunks": ["x"],
+    "repeat": 262145
+  },
+  {
+    "chunks": ["{\"type\":\"hello\",\"version\":2,\"role\":\"ROLE\",\"block\":\"block:a\",\"extra\":true}\n"]
+  },
+  {
+    "piChunks": ["{\"type\":\"app", "end\",\"id\":1,\"text\":\"note 🌱\"}\n{\"type\":\"append\",\"id\":2,\"text\":\"B\"}\n"],
+    "nvimChunks": ["{\"type\":\"acc", "epted\",\"id\":1}\n{\"type\":\"rejected\",\"id\":2,\"reason\":\"Locked\"}\n"],
+    "count": 2
+  },
+  {
+    "piChunks": ["{\"type\":\"append\",\"id\":0,\"text\":\"bad\"}\n"],
+    "nvimChunks": ["{\"type\":\"accepted\",\"id\":0}\n"]
+  },
+  {
+    "piChunks": ["{\"type\":\"append\",\"id\":1,\"text\":\"bad\",\"submit\":true}\n"],
+    "nvimChunks": ["{\"type\":\"accepted\",\"id\":1,\"count\":1}\n"]
+  },
+  {
+    "piChunks": ["{\"type\":\"append\",\"id\":1,\"text\":4}\n"],
+    "nvimChunks": ["{\"type\":\"rejected\",\"id\":1}\n"]
+  }
+]

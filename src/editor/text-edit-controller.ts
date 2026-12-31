@@ -180,6 +180,38 @@ export class TextEditController {
     return this.pasteText(singleLine ? text.replace(/\r\n|[\r\n]/g, ' ') : text, direction);
   }
 
+  /** Independent of any ongoing replace session; never move the cursor or visual anchor. */
+  appendPrompt(text: string): boolean {
+    const internal = this.getInternal();
+    const state = internal.state;
+    const clean = text.replace(/\r\n?/g, '\n');
+    if (!state?.lines.length || !clean.trim() || /\p{Cc}/u.test(clean.replace(/[\n\t]/g, ''))) return false;
+
+    const draft = this.editor.getExpandedText();
+    const separator = draft && !draft.endsWith('\n') && !clean.startsWith('\n') ? '\n' : '';
+    const lines = (state.lines.join('\n') + separator + clean).split('\n');
+    const previous = state.lines;
+    try {
+      this.pushUndoSnapshot();
+    } catch {
+      return false;
+    }
+    try {
+      internal.cancelAutocomplete?.();
+      state.lines = lines;
+      this.notifyChange();
+    } catch {
+      state.lines = previous;
+      this.popUndoSnapshot();
+      return false;
+    }
+    this.clearRedoStack();
+    this.sessionStarted = false;
+    internal.historyIndex = -1;
+    this.resetCursorState();
+    return true;
+  }
+
   newLine(direction: NewLineDirection): boolean {
     const state = this.getState();
     if (!state) return false;

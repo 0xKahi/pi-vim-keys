@@ -89,6 +89,10 @@ export class VimModalEditor extends CustomEditor {
     super.setText(text);
   }
 
+  appendNvimPrompt(text: string): boolean {
+    return !this.rexMode?.isPending() && this.engine.appendPrompt(text);
+  }
+
   cleanup(): void {
     this.engine.mouse.reset();
     this.engine.uninstallFocusHandoff();

@@ -1,6 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
-import type { Theme } from '@earendil-works/pi-coding-agent';
+import { EventEmitter, once } from 'node:events';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createConnection } from 'node:net';
+import type { ExtensionAPI, Theme } from '@earendil-works/pi-coding-agent';
 import { type EditorTheme, getKeybindings, KeybindingsManager, setKeybindings, type TUI, TUI_KEYBINDINGS } from '@earendil-works/pi-tui';
+import extension from '../src';
 import { ConfigLoader } from '../src/config-loader';
 import { PiVimKeysConfigSchema } from '../src/schemas/config.schema';
 import { VimModalEditor } from '../src/vim-modal-editor';
@@ -36,6 +40,112 @@ beforeEach(() => {
 });
 afterEach(() => {
   setKeybindings(previousKeybindings);
+});
+
+it('appends only to the live editor during generation and disconnects on session switch', async () => {
+  const dir = mkdtempSync('/tmp/pi-vim-host-');
+  const previous = { REX_BIN_DIR: process.env.REX_BIN_DIR, REX_BLOCK: process.env.REX_BLOCK, PI_VIM_KEYS_SOCKET: process.env.PI_VIM_KEYS_SOCKET };
+  const lifecycle = new EventEmitter();
+  const events = new EventEmitter();
+  const { tui } = makeEditor();
+  let factory: (...args: unknown[]) => VimModalEditor;
+  const editor = () => factory(tui, editorTheme, getKeybindings());
+  const sendUserMessage = mock();
+  const sendMessage = mock();
+  const ctx = {
+    isIdle: () => false,
+    cwd: dir,
+    ui: {
+      theme: { fg: (_: string, s: string) => s },
+      notify: mock(),
+      setStatus: mock(),
+      getEditorComponent: () => factory,
+      setEditorComponent(create: typeof factory) {
+        factory = create;
+      },
+    },
+  };
+  try {
+    writeFileSync(
+      `${dir}/rex`,
+      `#!/bin/sh
+echo "$8" > "$REX_BIN_DIR/invitation"
+echo '{"block_ids":["block:nvim"]}'
+`,
+      { mode: 0o700 },
+    );
+    process.env.REX_BIN_DIR = dir;
+    process.env.REX_BLOCK = 'block:pi';
+    delete process.env.PI_VIM_KEYS_SOCKET;
+    extension({ events, sendUserMessage, sendMessage, on: lifecycle.on.bind(lifecycle) } as unknown as ExtensionAPI);
+    lifecycle.emit('session_start', {}, ctx);
+    const invitation = `${dir}/invitation`;
+    expect(existsSync(invitation)).toBeFalse();
+    events.emit('pi.vimKeys.event:nvim.open');
+    for (let i = 0; i < 100 && !existsSync(invitation); i++) await Bun.sleep(10);
+    const socket = createConnection(readFileSync(invitation, 'utf8').trim().slice('PI_VIM_KEYS_SOCKET='.length));
+    socket.write('{"type":"hello","version":2,"role":"nvim","block":"block:nvim"}\n');
+    await once(socket, 'data');
+    const append = async (id: number, text: string) => {
+      socket.write(`${JSON.stringify({ type: 'append', id, text })}\n`);
+      const [reply] = await once(socket, 'data');
+      return JSON.parse(reply.toString());
+    };
+    expect(await append(1, 'too early')).toMatchObject({ type: 'rejected', id: 1 });
+    const first = editor();
+    expect(await append(2, 'first')).toEqual({ type: 'accepted', id: 2 });
+    expect(first.getText()).toBe('first');
+    const second = editor();
+    second.onSubmit = mock();
+    expect(await append(3, 'unsafe\x1b[2J')).toMatchObject({ type: 'rejected', id: 3 });
+    expect(await append(4, 'second')).toEqual({ type: 'accepted', id: 4 });
+    expect(first.getText()).toBe('first');
+    expect(second.getText()).toBe('second');
+    factory = () => first;
+    expect(await append(5, 'hidden')).toMatchObject({ type: 'rejected', id: 5 });
+    expect(second.getText()).toBe('second');
+    expect(second.onSubmit).not.toHaveBeenCalled();
+    expect(sendUserMessage).not.toHaveBeenCalled();
+    expect(sendMessage).not.toHaveBeenCalled();
+    expect(events.listenerCount('pi.vimKeys.event:nvim.paste')).toBe(0);
+    const closed = once(socket, 'close');
+    lifecycle.emit('session_start', {}, ctx);
+    await closed;
+    const third = editor();
+    expect(third.render(50)[0]).not.toContain('NVIM');
+    events.emit('pi.vimKeys.event:nvim.paste');
+    expect(third.getText()).toBe('');
+    expect(events.listenerCount('pi.vimKeys.event:nvim.open')).toBe(1);
+    lifecycle.emit('session_shutdown');
+    rmSync(invitation);
+    events.emit('pi.vimKeys.event:nvim.open');
+    expect(existsSync(invitation)).toBeFalse();
+  } finally {
+    lifecycle.emit('session_shutdown');
+    for (const [key, value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+    rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+describe('Neovim event bindings', () => {
+  class NvimConfig extends ConfigLoader {
+    override get defaultConfig() {
+      return PiVimKeysConfigSchema.parse({ keybinds: { '<leader>o': 'pi.vimKeys.event:nvim.open' } });
+    }
+  }
+
+  it('only emits open when configured in normal mode', () => {
+    for (const config of [new ConfigLoader(), new NvimConfig()]) {
+      const { editor, emitEvent } = makeEditor(undefined, false, config);
+      editor.handleInput(' ');
+      editor.handleInput('o');
+      if (config instanceof NvimConfig) expect(emitEvent).toHaveBeenCalledWith('pi.vimKeys.event:nvim.open', '');
+      else expect(emitEvent).not.toHaveBeenCalled();
+    }
+  });
 });
 
 describe('normal-mode submit', () => {

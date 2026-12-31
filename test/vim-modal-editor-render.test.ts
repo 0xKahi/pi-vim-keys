@@ -129,6 +129,43 @@ describe('VimModalEditor mouse', () => {
 });
 
 describe('VimModalEditor render integration', () => {
+  it('appends without changing focus, mode, selection or border', () => {
+    for (const focused of [true, false]) {
+      for (const key of ['', 'i', 'v', 'V', 'R']) {
+        const { editor } = makeEditor('draft', true);
+        editor.handleInput('0');
+        if (key) editor.handleInput(key);
+        if (key === 'v') editor.handleInput('l');
+        editor.focused = focused;
+        const before = editor.render(40);
+        const cursor = editor.getCursor();
+        const mode = editor.modeLabel;
+        expect(editor.appendNvimPrompt('A')).toBe(true);
+        expect(editor.getText()).toBe('draft\nA');
+        expect(editor.getCursor()).toEqual(cursor);
+        expect(editor.modeLabel).toBe(mode);
+        expect(editor.focused).toBe(focused);
+        expect(editor.render(40).slice(0, 2)).toEqual(before.slice(0, 2));
+      }
+    }
+  });
+
+  it('keeps native scroll indicators after appending offscreen', () => {
+    const { editor } = makeEditor(Array.from({ length: 40 }, (_, i) => `row ${i}`).join('\n'));
+    for (let i = 0; i < 15; i++) editor.handleInput('k');
+    editor.handleInput('v');
+    editor.handleInput('j');
+    for (const width of [10, 20, 80]) {
+      const before = editor.render(width);
+      expect(editor.appendNvimPrompt('note')).toBe(true);
+      const after = editor.render(width);
+      expect(after.slice(0, -1)).toEqual(before.slice(0, -1));
+      expect(plain(after[0] ?? '')).toContain('↑');
+      if (width >= 20) expect(plain(after.at(-1) ?? '')).toContain('↓');
+      assertWidth(after, width);
+    }
+  });
+
   it('renders ALT-S on the bottom border without adding rows or moving the cursor marker', () => {
     const config = new ConfigLoader();
     (config as unknown as { config: { keybinds: Record<string, string> } }).config.keybinds = {

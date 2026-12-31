@@ -79,6 +79,15 @@ describe('ConfigLoader layering and failures', () => {
   });
 });
 
+describe('ConfigLoader Neovim pane', () => {
+  it('defaults to right and merges explicit settings by layer', () => {
+    expect(new ConfigLoader().neovimPane).toBe('right');
+    const global = { neovim: { pane: 'left' } };
+    expect(loadLayers(global, { neovim: {} }).neovimPane).toBe('left');
+    expect(loadLayers(global, { neovim: { pane: 'right' } }).neovimPane).toBe('right');
+  });
+});
+
 describe('ConfigLoader rex-mode config', () => {
   it('defaults alwaysShowStatus to false', () => {
     expect(new ConfigLoader().getRexModeConfig()).toEqual({ alwaysShowStatus: false });

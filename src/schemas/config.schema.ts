@@ -45,6 +45,8 @@ const NormalModeSequenceSchema = z.object({
 
 const NormalModeConfigSchema = z.union([NormalModeSingleKeySchema, NormalModeSequenceSchema]);
 
+const NeovimPaneSchema = z.enum(['left', 'right']).describe('Side of Pi where Rex opens Neovim.');
+
 const KeybindConfigSchema = z.partialRecord(VimKeybindSchema, CombinedKeybindSchema);
 
 export const PiVimKeysConfigSchema = z.object({
@@ -56,6 +58,7 @@ export const PiVimKeysConfigSchema = z.object({
   }),
   keybinds: KeybindConfigSchema.default({}),
   rexMode: z.object({ alwaysShowStatus: z.boolean().optional().default(false) }).default({ alwaysShowStatus: false }),
+  neovim: z.object({ pane: NeovimPaneSchema.default('right') }).default({ pane: 'right' }),
   mouse: z.boolean().default(true).describe('Enable Vim mouse gestures in fullscreen editors. Set to false to keep native mouse handling.'),
 });
 export type PiVimKeysConfig = z.infer<typeof PiVimKeysConfigSchema>;
@@ -66,6 +69,7 @@ export const PartialPiVimKeysConfigSchema = z.object({
   normalModeRemap: NormalModeConfigSchema.optional(),
   keybinds: KeybindConfigSchema.optional(),
   rexMode: z.object({ alwaysShowStatus: z.boolean().optional() }).optional(),
+  neovim: z.object({ pane: NeovimPaneSchema.optional() }).optional(),
   mouse: z.boolean().optional(),
 });
 export type PartialPiVimKeysConfig = z.infer<typeof PartialPiVimKeysConfigSchema>;
