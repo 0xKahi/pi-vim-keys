@@ -7,8 +7,10 @@ end
 local function validate(m)
   assert(type(m) == 'table')
   if m.type == 'hello' then
-    assert(vim.tbl_count(m) == 4 and m.version == 2 and m.role == 'pi')
+    assert(vim.tbl_count(m) == 5 and m.version == 3 and m.generation == 1 and m.role == 'pi')
     assert(type(m.block) == 'string' and m.block:match('^block:[%w_%-]+$'))
+  elseif m.type == 'generation' then
+    assert(vim.tbl_count(m) == 2 and positive(m.generation))
   else
     assert(positive(m.id))
     assert(

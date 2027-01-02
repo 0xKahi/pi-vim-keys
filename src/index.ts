@@ -1,12 +1,12 @@
 import type { ExtensionAPI } from '@earendil-works/pi-coding-agent';
 import { createCommandRunner } from './command-runner';
 import { ConfigLoader } from './config-loader';
-import { createNvimPair } from './nvim/pair';
+import { bindNvimPair } from './nvim/pair';
 import { createRexModeController } from './rex-mode/rex-mode-controller';
 import { VimModalEditor } from './vim-modal-editor';
 
 export default function (pi: ExtensionAPI) {
-  let session: { dispose: () => void } | undefined;
+  let session: { dispose: (quit?: boolean) => void } | undefined;
 
   const emitEvent = (channel: string, data?: unknown) => {
     pi.events.emit(channel, data);
@@ -29,7 +29,7 @@ export default function (pi: ExtensionAPI) {
       alwaysShowStatus: config.getRexModeConfig().alwaysShowStatus,
     });
     let editor: VimModalEditor | undefined;
-    const pair = createNvimPair({
+    const pair = bindNvimPair({
       pane: config.neovimPane,
       cwd: ctx.cwd,
       notify: message => ctx.ui.notify(message, 'warning'),
@@ -40,8 +40,8 @@ export default function (pi: ExtensionAPI) {
       },
     });
     session = {
-      dispose() {
-        pair.dispose();
+      dispose(quit = false) {
+        pair.dispose(quit);
         rexMode.dispose();
         editor?.cleanup();
         editor = undefined;
@@ -63,8 +63,8 @@ export default function (pi: ExtensionAPI) {
     ctx.ui.setEditorComponent(createEditor);
   });
 
-  pi.on('session_shutdown', () => {
-    session?.dispose();
+  pi.on('session_shutdown', event => {
+    session?.dispose(event.reason === 'quit');
     session = undefined;
   });
 }

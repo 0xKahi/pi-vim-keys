@@ -82,7 +82,7 @@ end
 
 local function start_read(pair)
   local function hello()
-    write(pair, vim.json.encode({ type = 'hello', role = 'nvim', version = 2, block = pair.block }))
+    write(pair, vim.json.encode({ type = 'hello', role = 'nvim', version = 3, block = pair.block }))
   end
   local read = protocol.decoder(function(message)
     assert(current == pair)
@@ -97,6 +97,11 @@ local function start_read(pair)
       if current == pair then
         flush(pair)
       end
+      return
+    end
+    if message.type == 'generation' then
+      assert(message.generation > pair.generation)
+      pair.generation = message.generation
       return
     end
     local pending = pair.pending
@@ -211,7 +216,7 @@ function M.open(invitation, timeout, background)
   if not vim.env.REX_BLOCK or vim.env.REX_BLOCK == '' then
     return warn('Open Neovim inside Rex to pair with Pi')
   end
-  local pair = { block = vim.env.REX_BLOCK, cwd = vim.fn.getcwd(), invited = invitation, id = 0 }
+  local pair = { block = vim.env.REX_BLOCK, cwd = vim.fn.getcwd(), invited = invitation, id = 0, generation = 1 }
   current = pair
   pair.timer = vim.defer_fn(function()
     if not pair.peer then
@@ -260,7 +265,7 @@ function M.send(pair, text, done)
     return done('Waiting for Pi acknowledgement')
   end
   pair.id = pair.id + 1
-  local ok, frame = pcall(vim.json.encode, { type = 'append', id = pair.id, text = text })
+  local ok, frame = pcall(vim.json.encode, { type = 'append', generation = pair.generation, id = pair.id, text = text })
   if not ok then
     return done('Cannot encode prompt')
   end

@@ -32,8 +32,8 @@ The `src/` directory is the root of the `pi-vim-keys` extension. It wires the Pi
 6. The engine manages visual anchors and updates the hardware cursor on focused mode changes. The shell restores the shape on blur and invalidates and reapplies it on refocus.
 7. `renderTopBorder` captures the hidden-row count for the engine's selection overlay. `renderBottomBorder` calls the base hook and uses the engine to style and append the current label, including shell-owned alt-screen pending keys.
 8. The main shell sends fullscreen mouse events to the engine's gesture controller unless disabled or navigating the transcript. Unhandled events (including autocomplete) fall through to Pi. Buffer replacement and cleanup reset pending gestures.
-9. `VimModalEditor` dispatches `pi.vimKeys.nvimOpen` directly to the session pair through `openNvim`. The session pair routes each append to the current main editor, rejecting unavailable editors and pending Rex pastes.
-10. On session replacement or shutdown, the session disposes the pair and Rex-mode controller and calls `VimModalEditor.cleanup` to restore the hardware cursor.
+9. `VimModalEditor` dispatches `pi.vimKeys.nvimOpen` directly to the process-owned pair through `openNvim`. Its current binding routes each append to the current main editor, rejecting unavailable editors and pending Rex pastes.
+10. On session replacement or shutdown, the session detaches its binding (closing the pair on quit), disposes the Rex-mode controller and calls `VimModalEditor.cleanup` to restore the hardware cursor.
 
 ## Integration
 

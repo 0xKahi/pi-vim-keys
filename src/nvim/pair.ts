@@ -8,11 +8,14 @@ import { decoder } from './protocol';
 const run = promisify(execFile);
 const invitation = 'PI_VIM_KEYS_SOCKET';
 
+type Session = {
+  append: (text: string) => string | undefined;
+  cwd: string;
+  notify: (message: string) => void;
+  pane?: 'left' | 'right';
+};
+
 export function createNvimPair({
-  append,
-  cwd,
-  notify,
-  pane = 'right',
   env = process.env,
   timeout = 15000,
   rex = async (args, signal) => {
@@ -21,25 +24,24 @@ export function createNvimPair({
     return (await run(availability.rexBinary, args, { env, shell: false, signal, timeout })).stdout;
   },
 }: {
-  append: (text: string) => string | undefined;
-  cwd: string;
-  notify: (message: string) => void;
-  pane?: 'left' | 'right';
   env?: NodeJS.ProcessEnv;
   timeout?: number;
   rex?: (args: string[], signal: AbortSignal) => Promise<string>;
-}) {
+} = {}) {
   const block = env.REX_BLOCK;
-  const invited = env[invitation];
-  delete env[invitation];
+  let session: Session | undefined;
+  let verified: { socket: Socket; focus: () => void; advance: () => void } | undefined;
   let disposePair: (() => void) | undefined;
-  let focus: (() => void) | undefined;
-  let disposed = false;
+
+  function notify(message: string) {
+    session?.notify(message);
+  }
 
   function open(path?: string) {
-    if (disposed) return;
-    if (focus) return focus();
+    if (!session) return;
+    if (verified) return verified.focus();
     if (disposePair) return;
+    const { cwd, pane = 'right' } = session;
     if (!block) return notify('Open Pi inside Rex to pair with Neovim');
 
     const controller = new AbortController();
@@ -72,7 +74,7 @@ export function createNvimPair({
     function close(error?: string) {
       if (disposePair !== close) return;
       disposePair = undefined;
-      focus = undefined;
+      verified = undefined;
       controller.abort();
       clearTimeout(timer);
       socket?.destroy();
@@ -83,7 +85,8 @@ export function createNvimPair({
     function attach(stream: Socket) {
       if (socket || disposePair !== close) return void stream.destroy();
       socket = stream;
-      const hello = () => stream.write(`${JSON.stringify({ type: 'hello', version: 2, role: 'pi', block })}\n`);
+      let generation = 1;
+      const hello = () => stream.write(`${JSON.stringify({ type: 'hello', version: 3, role: 'pi', block, generation })}\n`);
       stream.on('error', () => close('Neovim connection failed'));
       stream.on('close', () => close(peer ? undefined : 'Neovim disconnected during pairing'));
       if (path) stream.once('connect', hello);
@@ -94,10 +97,17 @@ export function createNvimPair({
         if (disposePair !== close) return;
         if (!peer && message.type === 'hello' && message.block !== block && (path || message.block === expected)) {
           peer = message.block;
-          focus = () => {
-            void rex(['focus', message.block], signal).catch(() => {
-              if (!signal.aborted) notify('Cannot focus Neovim in Rex');
-            });
+          verified = {
+            socket: stream,
+            advance() {
+              generation++;
+              stream.write(`${JSON.stringify({ type: 'generation', generation })}\n`);
+            },
+            focus() {
+              void rex(['focus', message.block], signal).catch(() => {
+                if (!signal.aborted) notify('Cannot focus Neovim in Rex');
+              });
+            },
           };
           clearTimeout(timer);
           stopListening();
@@ -108,7 +118,8 @@ export function createNvimPair({
         lastId = message.id;
         let reason: string | undefined;
         try {
-          reason = append(message.text);
+          if (!session || message.generation !== generation) reason = 'Pi session changed';
+          else reason = session.append(message.text);
         } catch {
           reason = 'Cannot append to the Pi draft';
         }
@@ -151,12 +162,61 @@ export function createNvimPair({
     }
   }
 
-  if (invited) open(invited);
+  function detach() {
+    session = undefined;
+    if (verified) verified.socket.unref();
+    else disposePair?.();
+  }
+
   return {
-    open: () => open(),
+    version: 3,
+    bind(next: Session) {
+      if (session) detach();
+      const binding = { ...next };
+      session = binding;
+      const invited = env[invitation];
+      delete env[invitation];
+      if (verified) {
+        verified.socket.ref();
+        verified.advance();
+      } else if (invited) open(invited);
+
+      return {
+        open() {
+          if (session === binding) open();
+        },
+        detach() {
+          if (session !== binding) return false;
+          detach();
+          return true;
+        },
+      };
+    },
     dispose() {
-      disposed = true;
+      session = undefined;
       disposePair?.();
+    },
+  };
+}
+
+// Pi reloads extension modules, but the process survives session switches.
+const slot = Symbol.for('@0xkahi/pi-vim-keys/nvim');
+type PairProcess = NodeJS.Process & { [slot]?: ReturnType<typeof createNvimPair> };
+
+export function bindNvimPair(session: Session) {
+  const host: PairProcess = process;
+  if (host[slot]?.version !== 3) {
+    host[slot]?.dispose?.();
+    host[slot] = createNvimPair();
+  }
+  const owner = host[slot];
+  const binding = owner.bind(session);
+  return {
+    open: binding.open,
+    dispose(quit: boolean) {
+      if (!binding.detach() || !quit || host[slot] !== owner) return;
+      owner.dispose();
+      delete host[slot];
     },
   };
 }
