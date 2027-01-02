@@ -1,5 +1,11 @@
 # @0xkahi/pi-vim-keys
 
+## 2.2.2
+
+### Patch Changes
+
+- 7f5b42d: Keep the same Neovim pane when starting, resuming, or forking a Pi session or reloading extensions. Notes confirmed before a switch cannot land in the new draft. Update the Pi extension and Neovim plugin together and restart both once; mixed protocol versions cannot pair.
+
 ## 2.2.1
 
 ### Patch Changes
