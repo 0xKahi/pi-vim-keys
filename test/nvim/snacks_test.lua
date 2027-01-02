@@ -35,7 +35,11 @@ vim.system = function(args, _, done)
     address,
     vim.schedule_wrap(function(err)
       assert(not err)
-      client:write('{"type":"hello","version":2,"role":"pi","block":"block:pi"}\n')
+      -- The rebind announcement shares the handshake chunk, after any launch-time confirmation.
+      client:write(
+        '{"type":"hello","version":3,"generation":1,"role":"pi","block":"block:pi"}\n'
+          .. '{"type":"generation","generation":2}\n'
+      )
       local partial = ''
       client:read_start(vim.schedule_wrap(function(read_err, chunk)
         assert(not read_err)
@@ -103,7 +107,8 @@ split({ code = 0, stdout = '{"block_ids":["block:pi"]}' })
 wait(function()
   return #frames == 2
 end)
-assert(frames[1].version == 2 and frames[2].type == 'append')
+assert(frames[1].version == 3 and frames[1].generation == nil and frames[2].type == 'append')
+assert(frames[2].generation == 1 and pair.connected().generation == 2)
 assert(frames[2].text == 'Review snacks-source.lua:2-3')
 client:write('{"type":"accepted","id":1}\n')
 settle()
@@ -227,19 +232,34 @@ confirm('original @buffer')
 wait(function()
   return #frames == 3
 end)
+assert(frames[3].generation == 2 and frames[3].id == 2)
+-- A rebind while pending updates the pair without retagging or resending.
+client:write('{"type":"generation","generation":3}\n')
+wait(function()
+  return pair.connected().generation == 3
+end)
+assert(#frames == 3)
 client:write('{"type":"rejected","id":2,"reason":"Editor locked"}\n')
 wait(function()
   return warnings[#warnings]:find('Editor locked') ~= nil
 end)
 plugin.input('@this ')
 assert(window:text() == 'original @buffer')
-cancel()
+settle()
 assert(#frames == 3)
+-- Only an explicit confirmation resends, with the new generation and next ID.
+confirm('original @buffer')
+wait(function()
+  return #frames == 4
+end)
+assert(frames[4].generation == 3 and frames[4].id == 3 and frames[4].text == frames[3].text)
+client:write('{"type":"accepted","id":3}\n')
+settle()
 
 plugin.input('uncertain @buffer')
 confirm('uncertain @buffer')
 wait(function()
-  return #frames == 4
+  return #frames == 5
 end)
 client:close()
 wait(function()

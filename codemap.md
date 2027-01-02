@@ -51,7 +51,7 @@ The repository's core responsibility is to bridge Pi's extension lifecycle and T
 7. Pi renders the base editor first. The extension then strips fake-cursor styling when hardware cursor mode is active, overlays visual selection using the hidden-line count captured by the `renderTopBorder` hook, and composes the mode/pending-key label inside the `renderBottomBorder` override (calling `super` so Pi's border color and scroll indicators survive). Alt-screen mode shows `ALT-S` in the bottom border using configurable `colors.altScreen` (default `#ED7892`), while retaining the normal block cursor shape.
 8. Fullscreen left clicks move the active cursor, drags start character selections, and double/triple clicks select words/logical lines. The main editor and mini controls share the same Vim visual operations, including `c` to change a selection. Set `mouse: false` for native handling.
 9. The opt-in `pi.vimKeys.nvimOpen` editor action launches or focuses Neovim. Each confirmed note appends directly to the paired editor as one undoable edit without submitting.
-10. Session shutdown or replacement disposes the pair and Rex-mode controller and calls `VimModalEditor.cleanup()` to restore terminal cursor state.
+10. Session shutdown or replacement detaches the draft from the process-owned Neovim pair (closed on quit), disposes the Rex-mode controller and calls `VimModalEditor.cleanup()` to restore terminal cursor state.
 
 ## Build and Configuration Flow
 

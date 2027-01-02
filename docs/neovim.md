@@ -7,6 +7,8 @@ Append notes to Pi’s draft from Neovim without submitting them. Review and sub
 - Neovim 0.11+
 - Pi extension: `pi install npm:@0xkahi/pi-vim-keys`
 
+**Upgrading from protocol v2:** Update the Pi extension and the Neovim plugin together, then quit and restart both once. Mixed versions cannot pair: v3 tags each note with its intended Pi session, and older versions lack that check.
+
 ## Supported Terminals
 - rex
 - tmux (TBD)
@@ -39,6 +41,14 @@ Without lazy.nvim, enable [Snacks input](https://github.com/folke/snacks.nvim) a
 | `pane` | `'right'` | Open Pi to the `'left'` or `'right'` of Neovim. |
 
 To launch Neovim from Pi instead, configure [`pi.vimKeys.nvimOpen` and `neovim.pane`](configuration.md#neovim).
+
+## Switching sessions
+
+Once connected, either open action focuses the original pane. Starting a new Pi session, resuming in another project, forking or reloading keeps that pair. Neovim stays in its own working directory. Each Pi process has its own partner, even in the same project.
+
+Notes go only to the active Pi draft. If Pi rejects a note during a switch, wait for the new editor, review the recovered text in Neovim and confirm it again manually. Nothing is resent automatically. If delivery is uncertain, check the draft first.
+
+Quitting either partner disconnects the pair. The next launch from Pi uses the current project directory and pane setting; changing those settings does not move an existing pane.
 
 ## Reference completions
 

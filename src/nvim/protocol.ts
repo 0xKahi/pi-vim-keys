@@ -1,8 +1,8 @@
 import { z } from 'zod';
 
 const message = z.discriminatedUnion('type', [
-  z.strictObject({ type: z.literal('hello'), version: z.literal(2), role: z.literal('nvim'), block: z.string().regex(/^block:[\w-]+$/) }),
-  z.strictObject({ type: z.literal('append'), id: z.int().positive(), text: z.string() }),
+  z.strictObject({ type: z.literal('hello'), version: z.literal(3), role: z.literal('nvim'), block: z.string().regex(/^block:[\w-]+$/) }),
+  z.strictObject({ type: z.literal('append'), generation: z.int().positive(), id: z.int().positive(), text: z.string() }),
 ]);
 
 export function decoder(receive: (value: z.infer<typeof message>) => void) {

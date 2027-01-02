@@ -2,7 +2,33 @@ import { expect, test } from 'bun:test';
 import { existsSync, statSync } from 'node:fs';
 import { createConnection } from 'node:net';
 import { dirname } from 'node:path';
-import { createNvimPair } from '../src/nvim/pair';
+import { createNvimPair as createOwner } from '../src/nvim/pair';
+
+type Session = Parameters<ReturnType<typeof createOwner>['bind']>[0];
+
+function createNvimPair({ env, rex, timeout, ...session }: Session & Parameters<typeof createOwner>[0]) {
+  const owner = createOwner({ env, rex, timeout });
+  const binding = owner.bind(session);
+  return { ...binding, ...owner, rebind: () => owner.bind({ ...session }) };
+}
+
+test('idle bindings start no launch and only the latest handle can detach', () => {
+  const calls: string[][] = [];
+  const owner = createOwner({
+    env: { REX_BLOCK: 'block:pi' },
+    rex: async args => {
+      calls.push(args);
+      return '';
+    },
+  });
+  const session = { cwd: '.', append: () => undefined, notify: () => {} };
+  const old = owner.bind(session);
+  const current = owner.bind(session);
+  expect(old.detach()).toBeFalse();
+  expect(current.detach()).toBeTrue();
+  owner.dispose();
+  expect(calls).toEqual([]);
+});
 
 test('disposal aborts a pending split and ignores a late completion', async () => {
   const started = Promise.withResolvers<AbortSignal>();
@@ -23,6 +49,7 @@ test('disposal aborts a pending split and ignores a late completion', async () =
   });
   pair.open();
   const signal = await started.promise;
+  pair.detach();
   pair.dispose();
   expect(split).toContain('--split=left');
   expect(signal.aborted).toBeTrue();
@@ -48,7 +75,7 @@ test('early connection cannot append until Rex confirms its block', async () => 
     rex: async args => {
       const socket = createConnection(args[7]?.slice('PI_VIM_KEYS_SOCKET='.length) ?? '');
       socket.resume();
-      socket.write('{"type":"hello","version":2,"role":"nvim","block":"block:nvim"}\n{"type":"append","id":1,"text":"early"}\n', () =>
+      socket.write('{"type":"hello","version":3,"role":"nvim","block":"block:nvim"}\n{"type":"append","generation":1,"id":1,"text":"early"}\n', () =>
         connected.resolve(),
       );
       return release.promise;
@@ -92,6 +119,7 @@ for (const initiator of ['pi', 'nvim']) {
     const append = (text: string) => {
       if (!text.trim()) return 'Blank prompt';
       notes.push(text);
+      if (notes.length === 1) current = pair.rebind();
     };
     const pair = createNvimPair({
       append,
@@ -109,6 +137,7 @@ for (const initiator of ['pi', 'nvim']) {
         return '';
       },
     });
+    let current: { open: () => void } = pair;
     expect(env.PI_VIM_KEYS_SOCKET).toBeUndefined();
     if (initiator === 'pi') {
       pair.open();
@@ -119,7 +148,7 @@ for (const initiator of ['pi', 'nvim']) {
       expect(errors).toEqual([]);
       expect(notes).toEqual(['note 🌱', 'B']);
       expect(existsSync(dirname(path ?? '/tmp'))).toBeFalse();
-      pair.open();
+      current.open();
       expect(calls.pop()).toEqual(['focus', 'block:nvim']);
       if (initiator === 'pi')
         expect(calls.shift()).toEqual([
@@ -168,9 +197,9 @@ for (const failure of ['wrong block', 'wrong role', 'timeout', 'missing Rex', 'i
         if (failure.startsWith('wrong')) {
           const socket = createConnection(path);
           socket.write(
-            JSON.stringify({ type: 'hello', role: failure === 'wrong role' ? 'pi' : 'nvim', block: 'block:other', version: 2 }) +
+            JSON.stringify({ type: 'hello', role: failure === 'wrong role' ? 'pi' : 'nvim', block: 'block:other', version: 3 }) +
               '\n' +
-              '{"type":"append","id":1,"text":"oops"}\n',
+              '{"type":"append","generation":1,"id":1,"text":"oops"}\n',
           );
         }
         return '{"block_ids":["block:nvim"]}';
@@ -200,12 +229,14 @@ async function rawPeer(append: (text: string) => string | undefined) {
   const replies: Record<string, unknown>[] = [];
   const errors: string[] = [];
   let partial = '';
+  const launches: string[][] = [];
   const pair = createNvimPair({
     append,
     cwd: '.',
     env: { REX_BLOCK: 'block:pi' },
     notify: message => errors.push(message),
     rex: async args => {
+      launches.push(args);
       socket = createConnection(args[7]?.slice('PI_VIM_KEYS_SOCKET='.length) ?? '');
       socket.on('error', () => {}); // A stale peer may write after session disposal.
       socket.on('data', chunk => {
@@ -217,19 +248,20 @@ async function rawPeer(append: (text: string) => string | undefined) {
           partial = partial.slice(end + 1);
         }
       });
-      socket.write('{"type":"hello","version":2,"role":"nvim","block":"block:nvim"}\n');
+      socket.write('{"type":"hello","version":3,"role":"nvim","block":"block:nvim"}\n');
       return '{"block_ids":["block:nvim"]}';
     },
   });
   pair.open();
   await waitFor(() => replies.length === 1);
-  expect(replies[0]).toEqual({ type: 'hello', version: 2, role: 'pi', block: 'block:pi' });
+  expect(replies[0]).toEqual({ type: 'hello', version: 3, generation: 1, role: 'pi', block: 'block:pi' });
   return {
     pair,
     replies,
     errors,
-    send(id: number, text: string) {
-      socket?.write(`${JSON.stringify({ type: 'append', id, text })}\n`);
+    launches,
+    send(id: number, text: string, generation = 1) {
+      socket?.write(`${JSON.stringify({ type: 'append', generation, id, text })}\n`);
     },
     disconnect() {
       socket?.destroy();
@@ -262,6 +294,63 @@ test('replies follow edits, preserve rejection reasons and recover after callbac
     await waitFor(() => peer.errors.length > 0);
     expect(notes).toEqual(['note']);
   } finally {
+    peer.pair.dispose();
+  }
+});
+
+test('delayed frames keep their original generation and consume their request ID', async () => {
+  const notes: string[] = [];
+  const peer = await rawPeer(text => {
+    notes.push(text);
+  });
+  try {
+    peer.pair.rebind();
+    peer.send(1, 'old');
+    peer.send(2, 'new', 2);
+    await waitFor(() => peer.replies.length === 4);
+    expect(peer.replies.slice(1)).toEqual([
+      { type: 'generation', generation: 2 },
+      { type: 'rejected', id: 1, reason: 'Pi session changed' },
+      { type: 'accepted', id: 2 },
+    ]);
+    expect(notes).toEqual(['new']);
+  } finally {
+    peer.pair.dispose();
+  }
+});
+
+test('detached requests fail, stale cleanup is inert and peer loss uses current launch settings', async () => {
+  const notes: string[] = [];
+  const peer = await rawPeer(() => 'old editor');
+  const session: Session = {
+    cwd: '/other',
+    pane: 'left',
+    notify: message => peer.errors.push(message),
+    append(text) {
+      notes.push(text);
+    },
+  };
+  try {
+    peer.pair.detach();
+    peer.send(1, 'during switch');
+    await waitFor(() => peer.replies.length === 2);
+    expect(peer.replies[1]).toMatchObject({ type: 'rejected', id: 1 });
+    const current = peer.pair.bind(session);
+    peer.pair.detach();
+    peer.pair.open();
+    peer.send(2, 'current', 2);
+    await waitFor(() => peer.replies.length === 4);
+    expect(notes).toEqual(['current']);
+    expect(peer.launches).toHaveLength(1);
+    peer.disconnect();
+    await Bun.sleep(20);
+    current.open();
+    await waitFor(() => peer.replies.length === 5);
+    expect(peer.launches[1]?.slice(3, 6)).toEqual(['--split=left', '-c', '/other']);
+    expect(peer.replies[4]).toMatchObject({ type: 'hello', generation: 1 });
+    expect(peer.errors).toEqual([]);
+  } finally {
+    peer.pair.dispose();
     peer.pair.dispose();
   }
 });

@@ -93,7 +93,9 @@ local function connect(role, id)
     split = done
     client:connect(args[9]:match('=(.+)'), function(err)
       assert(not err)
-      client:write(vim.json.encode({ type = 'hello', version = 2, role = role, block = id }) .. '\n')
+      local generation = role == 'pi' and 1 or nil
+      local hello = { type = 'hello', version = 3, generation = generation, role = role, block = id }
+      client:write(vim.json.encode(hello) .. '\n')
       connected = true
     end)
   end
@@ -141,6 +143,25 @@ for _, failure in ipairs({ 'timeout', 'malformed' }) do
   if failure == 'malformed' then
     assert(warning:find('versions'))
   end
+  client:close()
+end
+-- Announcements must strictly increase, and every new attempt starts at 1 again.
+for _, stale in ipairs({ 1, 2 }) do
+  local client = connect('pi', 'block:pi')
+  assert(vim.wait(500, function()
+    return pair.connected() ~= nil
+  end))
+  assert(pair.connected().generation == 1)
+  client:write('{"type":"generation","generation":2}\n')
+  assert(vim.wait(500, function()
+    return pair.connected().generation == 2
+  end))
+  local before = #errors
+  client:write('{"type":"generation","generation":' .. stale .. '}\n')
+  assert(vim.wait(500, function()
+    return #errors > before
+  end))
+  assert(errors[#errors]:find('versions') and not pair.connected())
   client:close()
 end
 pair.dispose()

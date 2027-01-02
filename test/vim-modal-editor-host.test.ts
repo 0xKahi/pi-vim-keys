@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, mock } from 'bun:test';
 import { EventEmitter, once } from 'node:events';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { createConnection, createServer, type Socket } from 'node:net';
+import { createConnection } from 'node:net';
 import type { ExtensionAPI, Theme } from '@earendil-works/pi-coding-agent';
 import { type EditorTheme, getKeybindings, KeybindingsManager, setKeybindings, type TUI, TUI_KEYBINDINGS } from '@earendil-works/pi-tui';
 import extension from '../src';
@@ -44,16 +44,15 @@ afterEach(() => {
   setKeybindings(previousKeybindings);
 });
 
-it('appends only to the live editor during generation and disconnects on session switch', async () => {
+it('keeps the verified Neovim pane and routes only to the live editor across fresh extension instances', async () => {
   const dir = mkdtempSync('/tmp/pi-vim-host-');
-  const server = createServer();
   const previous = {
     PI_CODING_AGENT_DIR: process.env.PI_CODING_AGENT_DIR,
     REX_BIN_DIR: process.env.REX_BIN_DIR,
     REX_BLOCK: process.env.REX_BLOCK,
     PI_VIM_KEYS_SOCKET: process.env.PI_VIM_KEYS_SOCKET,
   };
-  const lifecycle = new EventEmitter();
+  let lifecycle = new EventEmitter();
   const events = new EventEmitter();
   const { tui } = makeEditor();
   let factory: (...args: unknown[]) => VimModalEditor;
@@ -77,11 +76,18 @@ it('appends only to the live editor during generation and disconnects on session
     process.env.PI_CODING_AGENT_DIR = dir;
     const configDir = `${dir}/.pi/extensions/pi-vim-keys`;
     mkdirSync(configDir, { recursive: true });
-    writeFileSync(`${configDir}/config.json`, JSON.stringify({ keybinds: { '<leader>o': 'pi.vimKeys.nvimOpen' } }));
+    writeFileSync(
+      `${configDir}/config.json`,
+      JSON.stringify({
+        keybinds: { '<leader>o': 'pi.vimKeys.nvimOpen', '<leader>r': 'pi.vimKeys.toggleRexMode', '<leader>p': 'pi.vimKeys.rexPaste' },
+      }),
+    );
     writeFileSync(
       `${dir}/rex`,
       `#!/bin/sh
-echo "$8" > "$REX_BIN_DIR/invitation"
+if [ "$1" = focus ]; then echo "$2" > "$REX_BIN_DIR/focus"; exit; fi
+if [ "$1" != split ]; then exit 0; fi
+echo "$8" >> "$REX_BIN_DIR/invitation"
 echo '{"block_ids":["block:nvim"]}'
 `,
       { mode: 0o700 },
@@ -89,8 +95,12 @@ echo '{"block_ids":["block:nvim"]}'
     process.env.REX_BIN_DIR = dir;
     process.env.REX_BLOCK = 'block:pi';
     delete process.env.PI_VIM_KEYS_SOCKET;
-    extension({ events, sendUserMessage, sendMessage, on: lifecycle.on.bind(lifecycle) } as unknown as ExtensionAPI);
-    lifecycle.emit('session_start', {}, ctx);
+    function start(reason: string) {
+      lifecycle = new EventEmitter();
+      extension({ events, sendUserMessage, sendMessage, on: lifecycle.on.bind(lifecycle) } as unknown as ExtensionAPI);
+      lifecycle.emit('session_start', { reason }, ctx);
+    }
+    start('startup');
     const invitation = `${dir}/invitation`;
     expect(events.eventNames()).toEqual([]);
     const first = editor();
@@ -99,10 +109,10 @@ echo '{"block_ids":["block:nvim"]}'
     first.handleInput('o');
     for (let i = 0; i < 100 && !existsSync(invitation); i++) await Bun.sleep(10);
     const socket = createConnection(readFileSync(invitation, 'utf8').trim().slice('PI_VIM_KEYS_SOCKET='.length));
-    socket.write('{"type":"hello","version":2,"role":"nvim","block":"block:nvim"}\n');
+    socket.write('{"type":"hello","version":3,"role":"nvim","block":"block:nvim"}\n');
     await once(socket, 'data');
-    const append = async (id: number, text: string) => {
-      socket.write(`${JSON.stringify({ type: 'append', id, text })}\n`);
+    const append = async (id: number, text: string, generation = 1) => {
+      socket.write(`${JSON.stringify({ type: 'append', generation, id, text })}\n`);
       const [reply] = await once(socket, 'data');
       return JSON.parse(reply.toString());
     };
@@ -121,35 +131,46 @@ echo '{"block_ids":["block:nvim"]}'
     expect(sendUserMessage).not.toHaveBeenCalled();
     expect(sendMessage).not.toHaveBeenCalled();
     expect(events.listenerCount('pi.vimKeys.event:nvim.paste')).toBe(0);
+    let id = 4;
+    let generation = 1;
+    let active = second;
+    for (const reason of ['new', 'resume', 'fork', 'reload']) {
+      const previousText = active.getText();
+      lifecycle.emit('session_shutdown', { reason });
+      expect(await append(++id, 'detached', generation)).toMatchObject({ type: 'rejected' });
+      const announced = once(socket, 'data');
+      start(reason);
+      const [frame] = await announced;
+      expect(JSON.parse(frame.toString())).toEqual({ type: 'generation', generation: ++generation });
+      expect(await append(++id, 'early', generation)).toMatchObject({ reason: 'Pi editor unavailable' });
+      const next = editor();
+      expect(await append(++id, 'delayed', generation - 1)).toMatchObject({ type: 'rejected' });
+      expect(await append(++id, reason, generation)).toEqual({ type: 'accepted', id });
+      expect(active.getText()).toBe(previousText);
+      expect(next.getText()).toBe(reason);
+      next.handleInput(' ');
+      next.handleInput('o');
+      for (let i = 0; i < 100 && !existsSync(`${dir}/focus`); i++) await Bun.sleep(10);
+      expect(readFileSync(`${dir}/focus`, 'utf8').trim()).toBe('block:nvim');
+      rmSync(`${dir}/focus`);
+      expect(readFileSync(invitation, 'utf8').trim().split('\n')).toHaveLength(1);
+      next.handleInput(' ');
+      next.handleInput('r');
+      next.handleInput(' ');
+      next.handleInput('p');
+      expect(await append(++id, 'locked', generation)).toMatchObject({ reason: 'Rex paste pending' });
+      expect(next.getText()).toBe(reason);
+      active = next;
+    }
     const closed = once(socket, 'close');
-    const address = `${dir}/nvim.sock`;
-    server.listen(address);
-    await once(server, 'listening');
-    process.env.PI_VIM_KEYS_SOCKET = address;
-    const connected = once(server, 'connection');
-    lifecycle.emit('session_start', {}, ctx);
-    const [peer] = (await connected) as [Socket];
-    await once(peer, 'data');
-    peer.write('{"type":"hello","version":2,"role":"nvim","block":"block:nvim"}\n');
-    peer.write('{"type":"append","id":1,"text":"too early"}\n');
-    const [reply] = await once(peer, 'data');
-    expect(JSON.parse(reply.toString())).toMatchObject({ type: 'rejected', id: 1, reason: 'Pi editor unavailable' });
+    lifecycle.emit('session_shutdown', { reason: 'quit' });
     await closed;
-
-    delete process.env.REX_BLOCK;
-    lifecycle.emit('session_start', {}, ctx);
-    const third = editor();
-    expect(third.render(50)[0]).not.toContain('NVIM');
-    events.emit('pi.vimKeys.event:nvim.paste');
-    expect(third.getText()).toBe('');
-    lifecycle.emit('session_shutdown');
     ctx.ui.notify.mockClear();
-    third.handleInput(' ');
-    third.handleInput('o');
+    active.handleInput(' ');
+    active.handleInput('o');
     expect(ctx.ui.notify).not.toHaveBeenCalled();
   } finally {
-    lifecycle.emit('session_shutdown');
-    server.close();
+    lifecycle.emit('session_shutdown', { reason: 'quit' });
     for (const [key, value] of Object.entries(previous)) {
       if (value === undefined) delete process.env[key];
       else process.env[key] = value;
